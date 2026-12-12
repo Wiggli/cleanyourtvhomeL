@@ -84,11 +84,12 @@ jobs:
           }
           if test -s "$companion_patch"; then git apply --3way "$companion_patch"; fi
           git checkout origin/main -- boxes fork/luqa-launcher-updater themes/family-gozo addons/gozo-football \
-            tools/luqa-update.sh \
-            .github/sync-heartbeat .github/workflows/sync-original.yml \
-            .github/workflows/keep-sync-alive.yml .github/workflows/publish-luqa-launcher.yml
+            tools/luqa-update.sh .github/sync-heartbeat
+          # GITHUB_TOKEN cannot push changes to workflow files. Keep this fork's
+          # workflows byte-for-byte, including deleting upstream-only additions.
+          git rm -r -q -f .github/workflows
+          git checkout origin/main -- .github/workflows
           chmod +x tools/luqa-update.sh
-          git rm -f --ignore-unmatch .github/workflows/maintainer-bot.yml
 
           python3 - <<'PY'
           from pathlib import Path
