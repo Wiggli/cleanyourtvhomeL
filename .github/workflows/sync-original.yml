@@ -114,7 +114,7 @@ jobs:
                '        self.assertEqual([], unreviewed_permissions(names))'),
           )
           for before, after in replacements:
-              before, after = before.replace("\\\\n", "\\n"), after.replace("\\\\n", "\\n")
+              before, after = before.replace(chr(92) + "n", chr(10)), after.replace(chr(92) + "n", chr(10))
               if code.count(before) != 1:
                   raise RuntimeError("Luqa network guard anchor changed: " + before[:70])
               code = code.replace(before, after)
