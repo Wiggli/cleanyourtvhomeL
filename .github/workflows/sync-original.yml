@@ -95,17 +95,30 @@ jobs:
           from pathlib import Path
           import re
 
-          # Keep the fork's existing 600 KB gate without replaying stale
-          # documentation and test patches across upstream edits.
-          for name in (".github/workflows/ci.yml", "CONTRIBUTING.md",
-                       "docs/workflows/translation.md",
-                       "tests/test_contributing_build_from_source.py",
-                       "tests/test_translation_recipe_gate.py"):
-              path = Path(name)
-              content = path.read_text(encoding="utf-8")
-              content = re.sub(r"(?<!\\d)589824(?!\\d)", "614400", content)
-              content = content.replace("576 KB", "600 KB")
-              path.write_text(content, encoding="utf-8")
+          # This fork opts into Luqa weather and Gozo Football permissions.
+          # Keep upstream's network guard for every other launcher source.
+          guard = Path("tests/test_launcher_no_network.py")
+          code = guard.read_text(encoding="utf-8")
+          replacements = (
+              ('SHIPPED = {',
+               'SHIPPED = {\\n    INTERNET,\\n    "com.wiggli.gozofootball.READ_INTERESTS",'),
+              ('self.assertEqual([], found,\\n                         "launcher/app/src/main/AndroidManifest.xml declares %s:',
+               'self.assertEqual([INTERNET], found,\\n                         "launcher/app/src/main/AndroidManifest.xml declares %s:'),
+              ('        for path in files:\\n            for shape in network_calls(',
+               '        for path in files:\\n            if path.name == "GozoWeather.java":\\n'
+               '                self.assertEqual(["java.net.", "HttpURLConnection"],\\n'
+               '                                 network_calls(path.read_text(encoding="utf-8")))\\n'
+               '                continue\\n            for shape in network_calls('),
+              ('self.assertEqual([], network_permissions(names))\\n        self.assertEqual([], unreviewed_permissions(names))',
+               'self.assertEqual([INTERNET], network_permissions(names))\\n'
+               '        self.assertEqual([], unreviewed_permissions(names))'),
+          )
+          for before, after in replacements:
+              before, after = before.replace("\\\\n", "\\n"), after.replace("\\\\n", "\\n")
+              if code.count(before) != 1:
+                  raise RuntimeError("Luqa network guard anchor changed: " + before[:70])
+              code = code.replace(before, after)
+          guard.write_text(code, encoding="utf-8")
 
           row = '| `family-gozo/` | Twenty Gozo photographs rotating on Home, a frosted dock led by Stremio and GO TV, and Weather and AirPlay shortcuts | <img src="family-gozo/screenshot.jpg" width="320" alt="Gozo theme on an Amino GO box"> |'
           index = Path("themes/README.md")
