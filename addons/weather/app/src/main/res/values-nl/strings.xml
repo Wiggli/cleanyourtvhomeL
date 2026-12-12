@@ -9,6 +9,9 @@
     <string name="other_unit_c">%1$d°C</string>
     <string name="other_unit_f">%1$d°F</string>
     <string name="high_low">%1$d° / %2$d°</string>
+    <string name="forecast_high">Hoog %1$d°</string>
+    <string name="forecast_low">Laag %1$d°</string>
+    <string name="forecast_today_range">Hoog %1$d° · Laag %2$d°</string>
     <string name="aqi_line">Luchtkwaliteit %1$d · %2$s</string>
     <string name="updated">Bijgewerkt %1$s · Open-Meteo</string>
     <string name="change_city">Andere stad</string>
