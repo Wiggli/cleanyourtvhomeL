@@ -206,7 +206,7 @@ final class WallpaperPlayer {
     }
 
     /**
-     * Small light text under the top-right buttons, above everything else and never focusable. It sits a gap
+     * Small light text below the header, opposite the Gozo cards when enabled, above everything else and never focusable. It sits a gap
      * below the buttons' row rather than flush against it; the offset is fixed, so a taller top bar (font scale,
      * an extra date line) eats into that gap — and it has to stay clear of the clock block and of the tiles.
      */
@@ -231,10 +231,17 @@ final class WallpaperPlayer {
         } catch (Exception ignored) {
             // the system font is fine
         }
+        boolean gozo = Config.gozoInlineWeather(context);
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | (gozo ? Gravity.START : Gravity.END));
         params.topMargin = Math.round(137 * dp) - pad;
-        params.setMarginEnd(Math.round(62 * dp) - pad);
+        if (gozo) {
+            // Align with the clock and reserve the end of the row for the weather and match cards.
+            params.setMarginStart(Math.round(62 * dp) - pad);
+            params.setMarginEnd(Math.round(360 * dp));
+        } else {
+            params.setMarginEnd(Math.round(62 * dp) - pad);
+        }
         // In a holder of its own, so scrolling can fade it (scrolledAway) without fighting the picture-change fade.
         FrameLayout holder = new FrameLayout(context);
         holder.addView(text, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
