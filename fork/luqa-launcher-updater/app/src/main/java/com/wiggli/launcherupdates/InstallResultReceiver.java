@@ -18,6 +18,7 @@ public final class InstallResultReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS,
                 PackageInstaller.STATUS_FAILURE);
+        if (MainActivity.handleResult(intent, status)) return;
         if (status == PackageInstaller.STATUS_SUCCESS) {
             notify(context, "Launcher updated automatically",
                     "The signed Luqa launcher update was installed", homeIntent(context));

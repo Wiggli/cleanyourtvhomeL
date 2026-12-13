@@ -43,7 +43,7 @@ final class UpdateInstaller {
                         .putExtra(PackageInstaller.EXTRA_SESSION_ID, sessionId);
                 int flags = PendingIntent.FLAG_UPDATE_CURRENT;
                 flags |= Build.VERSION.SDK_INT >= 31
-                        ? PendingIntent.FLAG_MUTABLE : PendingIntent.FLAG_IMMUTABLE;
+                        ? PendingIntent.FLAG_MUTABLE : 0;
                 PendingIntent callback = PendingIntent.getBroadcast(context, sessionId, result, flags);
                 session.commit(callback.getIntentSender());
             }

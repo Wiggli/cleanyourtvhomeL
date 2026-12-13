@@ -1,6 +1,11 @@
 package com.wiggli.launcherupdates;
 
 import android.Manifest;
+import android.content.Intent;
+import android.content.pm.PackageInstaller;
+import android.net.Uri;
+import android.provider.Settings;
+import java.lang.ref.WeakReference;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -55,7 +60,7 @@ public final class MainActivity extends Activity {
         TextView title = label("Launcher updates", 38, Color.WHITE, true);
         root.addView(title, fullWidth(60));
 
-        TextView subtitle = label("Your box checks your GitHub fork daily and installs verified launcher updates automatically.",
+        TextView subtitle = label("Your box checks daily. Android may ask you to approve installation.",
                 19, 0xffb8c8d8, false);
         root.addView(subtitle, fullWidth(72));
 
@@ -155,13 +160,86 @@ public final class MainActivity extends Activity {
         details.setText("Installed version: " + result.installedVersionName + "\n"
                 + "Available version: " + result.update.versionName + "\n"
                 + "GitHub revision: " + shortCommit + "\n\n"
-                + "The daily updater will verify and install this release automatically. Select Download and install to run it now.");
+                + "Select Download and install to update now.");
         install.setEnabled(true);
         install.requestFocus();
     }
 
+    private static WeakReference<MainActivity> foreground = new WeakReference<>(null);
+    private boolean returningFromSettings;
+    private boolean returningFromInstaller;
+    private boolean submitted;
+
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = new WeakReference<>(this);
+        if (returningFromSettings) {
+            returningFromSettings = false;
+            if (getPackageManager().canRequestPackageInstalls()) approveAndInstall();
+            else retry("Install permission needed", "Allow Launcher Updates to install apps, then try again.");
+        } else if (returningFromInstaller) {
+            returningFromInstaller = false;
+            checkForUpdate();
+        }
+    }
+
+    @Override protected void onPause() {
+        if (foreground.get() == this) foreground.clear();
+        super.onPause();
+    }
+
+    private void retry(String title, String message) {
+        submitted = false;
+        status.setText(title);
+        details.setText(message);
+        check.setEnabled(true);
+        install.setEnabled(available != null);
+        if (available != null) install.requestFocus();
+        else check.requestFocus();
+    }
+
+    static boolean handleResult(Intent result, int code) {
+        MainActivity screen = foreground.get();
+        if (screen == null || !screen.submitted) return false;
+        screen.submitted = false;
+        if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent prompt = result.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (prompt != null) {
+                try {
+                    screen.returningFromInstaller = true;
+                    screen.startActivity(prompt);
+                    return true;
+                } catch (RuntimeException unavailable) {
+                    screen.returningFromInstaller = false;
+                }
+            }
+            screen.retry("Approval needed", "Open the launcher update notification to approve installation.");
+            return false;
+        }
+        if (code == PackageInstaller.STATUS_SUCCESS) {
+            screen.available = null;
+            screen.retry("Launcher updated", "Installation finished. Press Home to open your launcher.");
+        } else {
+            String detail = result.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+            screen.retry("Installation failed", detail == null ? "Android declined the update. Please try again." : detail);
+        }
+        return true;
+    }
+
     private void approveAndInstall() {
         if (available == null) return;
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            returningFromSettings = true;
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (RuntimeException unavailable) {
+                returningFromSettings = false;
+                retry("Install permission needed", "In TV settings, open Install unknown apps and allow Launcher Updates.");
+            }
+            return;
+        }
+        submitted = true;
         install.setEnabled(false);
         check.setEnabled(false);
         status.setText("Downloading verified update…");
@@ -171,12 +249,14 @@ public final class MainActivity extends Activity {
                 File apk = UpdateClient.downloadAndVerify(getApplicationContext(), available);
                 UpdateInstaller.commit(getApplicationContext(), apk);
                 runOnUiThread(() -> {
-                    status.setText("Verified update submitted");
+                    if (!submitted) return;
+                    status.setText("Waiting for Android…");
                     details.setText("Android is applying the signed launcher update. If this box has not completed its one-time installer setup, Android will request approval instead.");
                     check.setEnabled(true);
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
+                    submitted = false;
                     status.setText("Update was blocked");
                     details.setText(error.getMessage() == null ? "The downloaded update could not be verified." : error.getMessage());
                     check.setEnabled(true);

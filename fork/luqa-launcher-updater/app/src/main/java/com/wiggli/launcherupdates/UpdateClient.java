@@ -65,7 +65,7 @@ final class UpdateClient {
 
     static File downloadAndVerify(Context context, UpdateInfo update) throws Exception {
         File target = new File(context.getCacheDir(), "luqa-launcher.apk");
-        File partial = new File(context.getCacheDir(), "luqa-launcher.apk.part");
+        File partial = new File(context.getCacheDir(), "luqa-launcher.part.apk");
         if (partial.exists() && !partial.delete()) throw new IllegalStateException("Old partial download could not be removed");
         download(update.apkUrl, partial, MAX_APK_BYTES);
         String actualHash = sha256(partial);
