@@ -22,7 +22,7 @@ Add a separate fixed release tag and updater policy for another box only after t
 
 | Target | Source overlay to apply to the synced fork | Scope |
 |---|---|---|
-| Luqa | [Weather and Football](patches/luqa-weather-football.patch) | Separate add-ons only |
+| Luqa | [Weather and Football](patches/luqa-weather-football.patch) | Separate add-ons and Gozo theme caption preference |
 | Birżebbuġa | [Stremio shelf pilot](patches/birzebbuga-stremio-pilot.patch) | Debug-only pilot with a distinct package, not a Home replacement |
 
 Start with a clean, disposable worktree of current fork `main`. From its root, validate both patches independently:
@@ -33,3 +33,5 @@ git apply --check boxes/patches/birzebbuga-stremio-pilot.patch
 ```
 
 If a check fails after an upstream change, refresh that patch against current fork `main` and rerun its Android tests before applying or shipping it. Apply only the target patch in its own worktree. Source synchronization keeps the patches available on the current upstream base; it does not install either patch or change any signing or update channel.
+
+See the [remote-first review](remote-review.md) for design references and physical-box checks.
