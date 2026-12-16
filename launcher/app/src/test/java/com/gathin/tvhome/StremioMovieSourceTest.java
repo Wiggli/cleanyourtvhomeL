@@ -12,11 +12,13 @@ import org.junit.Test;
 import java.util.List;
 
 public final class StremioMovieSourceTest {
-    @Test public void restrictsShelfToMoviesPublishedByStremio() {
-        assertTrue(StremioMovieSource.isMovie("com.stremio.one", "0"));
-        assertFalse(StremioMovieSource.isMovie("com.stremio.one", "1"));
-        assertFalse(StremioMovieSource.isMovie("com.stremio.one", null));
-        assertFalse(StremioMovieSource.isMovie("another.app", "0"));
+    @Test public void honoursStremioMoviesSeriesSeasonsAndEpisodes() {
+        for (String type : List.of("0", "1", "2", "3")) {
+            assertTrue(StremioMovieSource.isStremioVideo("com.stremio.one", type));
+            assertFalse(StremioMovieSource.isStremioVideo("another.app", type));
+        }
+        assertFalse(StremioMovieSource.isStremioVideo("com.stremio.one", "4"));
+        assertFalse(StremioMovieSource.isStremioVideo("com.stremio.one", null));
     }
 
     @Test public void movieLinkRequiresStremioProtocolOrOfficialHttpsHost() {
@@ -37,7 +39,7 @@ public final class StremioMovieSourceTest {
         assertFalse(StremioMovieSource.isLocalPoster("file", null));
     }
     @Test public void artworkUsesOnlyCanonicalPublicStremioCatalogueImages() {
-        assertEquals("https://images.metahub.space/poster/medium/tt123/img",
+        assertEquals("https://images.metahub.space/poster/large/tt123/img",
                 StremioMovieSource.publicArtworkUrl("https://images.metahub.space/poster/large/tt123/img"));
         assertEquals("https://images.metahub.space/background/medium/tt123/img",
                 StremioMovieSource.publicArtworkUrl("https://images.metahub.space/background/medium/tt123/img"));

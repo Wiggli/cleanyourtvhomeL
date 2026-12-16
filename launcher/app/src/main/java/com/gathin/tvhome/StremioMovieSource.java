@@ -6,8 +6,7 @@ import java.util.Objects;
 /** Pure parsing rules for the local-only Stremio preview shelf. */
 final class StremioMovieSource {
     static final String PACKAGE = "com.stremio.one";
-    // Android TV provider Programs table: TYPE_MOVIE is 0.
-    private static final String MOVIE_TYPE = "0";
+    // Android TV program types: movie, TV series, season, episode.
 
     private StremioMovieSource() { }
 
@@ -65,8 +64,8 @@ final class StremioMovieSource {
         }
     }
 
-    static boolean isMovie(String publisher, String type) {
-        return PACKAGE.equals(publisher) && MOVIE_TYPE.equals(type);
+    static boolean isStremioVideo(String publisher, String type) {
+        return PACKAGE.equals(publisher) && ("0".equals(type) || "1".equals(type) || "2".equals(type) || "3".equals(type));
     }
 
     static boolean isMovieLink(String scheme, String host, String userInfo) {
@@ -89,7 +88,7 @@ final class StremioMovieSource {
                     "/(poster|background)/(small|medium|large|original)/(tt[0-9]{1,14})/img")
                     .matcher(uri.getRawPath());
             if (!m.matches()) return null;
-            return "https://images.metahub.space/" + m.group(1) + "/medium/" + m.group(3) + "/img";
+            return "https://images.metahub.space/" + m.group(1) + "/" + m.group(2) + "/" + m.group(3) + "/img";
         } catch (java.net.URISyntaxException ignored) {
             return null;
         }

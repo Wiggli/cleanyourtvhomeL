@@ -48,7 +48,7 @@ final class ContentRows {
     private static final String PILOT_PACKAGE = "com.gathin.tvhome.birzpilot";
     private static final String TV_LISTINGS_PERMISSION = "android.permission.READ_TV_LISTINGS";
     private static final String STREMIO = StremioMovieSource.PACKAGE;
-    private static final int MAX_ITEMS = 8;
+    private static final int MAX_ITEMS = 24;
     private final Activity activity;
     private final LinearLayout panel;
     private final LinearLayout tabs;
@@ -228,11 +228,11 @@ final class ContentRows {
         for (String name : channelNames.values()) result.put(name, new ArrayList<>());
         try (Cursor cursor = activity.getContentResolver().query(
                 TvContract.PreviewPrograms.CONTENT_URI,
-                new String[]{"_id", "package_name", "channel_id", "title", "poster_art_uri", "thumbnail_uri", "intent_uri", "type"},
-                null, null, null)) {
+                new String[]{"_id", "package_name", "channel_id", "title", "poster_art_uri", "thumbnail_uri", "intent_uri", "type", "weight"},
+                null, null, "weight DESC")) {
             if (cursor == null) return null;
             while (cursor.moveToNext()) {
-                if (!StremioMovieSource.isMovie(value(cursor, "package_name"), value(cursor, "type"))) continue;
+                if (!StremioMovieSource.isStremioVideo(value(cursor, "package_name"), value(cursor, "type"))) continue;
                 int channel = cursor.getColumnIndex("channel_id");
                 if (channel < 0) continue;
                 String name = channelNames.get(cursor.getLong(channel));
@@ -242,7 +242,8 @@ final class ContentRows {
                 int id = cursor.getColumnIndex("_id");
                 if (id < 0 || cursor.isNull(id) || title == null || title.trim().isEmpty()) continue;
                 String thumbnail = value(cursor, "thumbnail_uri");
-                String artwork = artworkKey(thumbnail) != null ? thumbnail : value(cursor, "poster_art_uri");
+                String poster = value(cursor, "poster_art_uri");
+                String artwork = artworkKey(poster) != null ? poster : thumbnail;
                 items.add(new Movie(cursor.getLong(id), title, artwork, value(cursor, "intent_uri")));
             }
         } catch (RuntimeException ignored) {
