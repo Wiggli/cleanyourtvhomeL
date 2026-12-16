@@ -1,0 +1,14 @@
+{
+  "content_rows": true,
+  "module_cards": false,
+  "gozo_inline_weather": false,
+  "cinematic_home": false,
+  "dock_title": false,
+  "single_row": true,
+  "app_library": true,
+  "library_button": true,
+  "top_menu": true,
+  "key_filter": false,
+  "stock_home_redirect": "",
+  "hidden_apps": ["com.wiggli.gozofootball"]
+}

@@ -152,4 +152,6 @@
     <!-- Cinematic top shelf (cinematic_home): the line under the focused dock app's name; %1$s is when it was
          last opened, e.g. "5 minutes ago" or "yesterday, 9:40 pm". -->
     <string name="last_opened">Last opened %1$s</string>
+    <string name="stremio_shelf_title">Stremio</string>
+    <string name="stremio_shelf_connect">Show Stremio movies</string>
 </resources>

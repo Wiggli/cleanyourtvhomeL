@@ -139,6 +139,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private AppAdapter adapter;
     private RecyclerView grid;
     private ContentRows contentRows;
+    private View shelfReturnAnchor;
     private FrameLayout root;
     private WallpaperPlayer wallpaperPlayer;
     private GlassView glass;
@@ -1272,6 +1273,22 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // Vendor keys (TCL Netflix button, 4062) never reach the key services, only the focused window.
         if (event.getKeyCode() >= 1000 && RemoteKeys.handle(this, event, homeAppKeys.get(event.getKeyCode()), null)) return true;
         if (handleSettingsKey(event)) return true;
+        if (!reordering && openPopup == null && cardPrompt == null && contentRows != null
+                && event.getAction() == KeyEvent.ACTION_DOWN) {
+            View focused = getCurrentFocus();
+            if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN && focused != null
+                    && focused.getId() == R.id.btnLibrary && contentRows.focusEntry()) {
+                shelfReturnAnchor = focused;
+                return true;
+            }
+            if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP && contentRows.isEntryFocused()) {
+                if (shelfReturnAnchor != null && shelfReturnAnchor.isShown()
+                        && shelfReturnAnchor.requestFocus()) return true;
+                focusTile(lastFocused);
+                return true;
+            }
+        }
+
         if (tileMenuEnabled && !reordering && openPopup == null && cardPrompt == null
                 && event.getKeyCode() == KeyEvent.KEYCODE_MENU) {
             int position = focusedTilePosition();
@@ -2257,6 +2274,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     public boolean onTileVerticalKey(int position, int keyCode) {
         int count = adapter.appCount();
+        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && !reordering && openPopup == null
+                && appLibrary == null && contentRows != null && (singleRow || position < adapter.dockFilled())) {
+            View origin = getCurrentFocus();
+            if (contentRows.focusEntry()) {
+                shelfReturnAnchor = origin;
+                return true;
+            }
+        }
         int target;
         if (singleRow) {
             // One row: Up leaves for the top bar, Down has nowhere to go, and Left/Right walk the whole row,
@@ -3285,6 +3310,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             status.setText(network);
             status.setVisibility(View.VISIBLE);
         }
+        if (contentRows != null && contentRows.canConnectFromSettings())
+            addInputRow(rows, popup, R.drawable.ic_settings, getString(R.string.stremio_shelf_connect),
+                    -1, contentRows::requestListingsPermission);
         addInputRow(rows, popup, R.drawable.ic_swap_vert, getString(R.string.reorder), -1, this::toggleReorder);
         if (launcherSettingsButton) {
             addInputRow(rows, popup, R.drawable.ic_home_settings_pill, getString(R.string.launcher_settings), -1,
@@ -3316,6 +3344,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 if (vendor != null) open(vendor);
             });
         }
+        if (contentRows != null && contentRows.canConnectFromSettings())
+            addSettingsMenuRow(rows, popup, R.string.stremio_shelf_connect, contentRows::requestListingsPermission);
         if (moduleCards) addSettingsMenuRow(rows, popup, R.string.module_cards, this::showModuleCards);
         if (dockRow) addSettingsMenuRow(rows, popup, R.string.dock_edit, this::startDockEdit);
         addSettingsMenuRow(rows, popup, R.string.reorder, this::toggleReorder);

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Birżebbuġa supervised test build only. Do not copy this permission to the shared release manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
+    <queries>
+        <package android:name="com.stremio.one" />
+    </queries>
+    <application android:label="Birżebbuġa Preview" android:banner="@drawable/banner" tools:replace="android:label">
+        <activity android:name=".MainActivity" android:exported="true">
+            <!-- The pilot can be opened from Apps but cannot become the default Home. -->
+            <intent-filter tools:node="removeAll" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Keep the existing Luqa launcher as the only handler of its system shortcuts. -->
+        <activity android:name=".AppLaunchActivity" android:exported="false" tools:replace="android:exported">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+        <activity android:name=".InputsRequestActivity" android:exported="false" tools:replace="android:exported">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+        <receiver android:name=".GuardConfig" android:exported="false" tools:replace="android:exported">
+            <intent-filter tools:node="removeAll" />
+        </receiver>
+    </application>
+</manifest>
