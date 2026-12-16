@@ -27,10 +27,10 @@ index 0000000..f7dce60
 +</manifest>
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/ContentRows.java b/launcher/app/src/main/java/com/gathin/tvhome/ContentRows.java
 new file mode 100644
-index 0000000..c016654
+index 0000000..6dab316
 --- /dev/null
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/ContentRows.java
-@@ -0,0 +1,438 @@
+@@ -0,0 +1,472 @@
 +package com.gathin.tvhome;
 +
 +import android.app.Activity;
@@ -47,6 +47,7 @@ index 0000000..c016654
 +import android.os.Handler;
 +import android.os.Looper;
 +import android.view.Gravity;
++import android.view.KeyEvent;
 +import android.view.View;
 +import android.view.ViewGroup;
 +import android.widget.HorizontalScrollView;
@@ -54,6 +55,7 @@ index 0000000..c016654
 +import android.widget.LinearLayout;
 +import android.widget.TextView;
 +
++import com.gathin.tvhome.StremioMovieSource.FocusAnchor;
 +import com.gathin.tvhome.StremioMovieSource.Movie;
 +import com.gathin.tvhome.StremioMovieSource.ViewState;
 +
@@ -88,6 +90,7 @@ index 0000000..c016654
 +    private final Handler main = new Handler(Looper.getMainLooper());
 +    private final ExecutorService worker = Executors.newSingleThreadExecutor();
 +    private final Map<String, List<Movie>> categories = new LinkedHashMap<>();
++    private final Map<String, FocusAnchor> rememberedMovies = new LinkedHashMap<>();
 +    private int generation;
 +    private int posterGeneration;
 +    private ViewState viewState;
@@ -118,7 +121,7 @@ index 0000000..c016654
 +        HorizontalScrollView tabStrip = new HorizontalScrollView(activity);
 +        tabStrip.setHorizontalScrollBarEnabled(false);
 +        tabStrip.addView(tabs);
-+        panel.addView(tabStrip, new LinearLayout.LayoutParams(-1, dp(activity, 44)));
++        panel.addView(tabStrip, new LinearLayout.LayoutParams(-1, dp(activity, 48)));
 +        HorizontalScrollView scroller = new HorizontalScrollView(activity);
 +        scroller.setHorizontalScrollBarEnabled(false);
 +        scroller.setClipToPadding(false);
@@ -160,6 +163,10 @@ index 0000000..c016654
 +        return first != null && first.requestFocus();
 +    }
 +
++    boolean hasFocus() {
++        return panel.hasFocus();
++    }
++
 +    boolean isEntryFocused() {
 +        return tabs.hasFocus();
 +    }
@@ -188,10 +195,14 @@ index 0000000..c016654
 +        if (next == viewState && (next != ViewState.MOVIES || categories.equals(found))) return;
 +        View focused = panel.findFocus();
 +        Object focusKey = focused == null ? null : focused.getTag();
++        boolean wasOnMovie = cards.hasFocus();
 +        viewState = next;
 +        posterGeneration++;
 +        categories.clear();
-+        if (found != null) categories.putAll(found);
++        if (found != null) {
++            categories.putAll(found);
++            rememberedMovies.keySet().retainAll(found.keySet());
++        }
 +        tabs.removeAllViews();
 +        cards.removeAllViews();
 +        panel.setVisibility(View.VISIBLE);
@@ -219,7 +230,9 @@ index 0000000..c016654
 +        }
 +        if (focused != null) {
 +            View replacement = focusKey == null ? null : panel.findViewWithTag(focusKey);
-+            if (replacement == null || !replacement.requestFocus()) focusEntry();
++            if (replacement != null && replacement.requestFocus()) return;
++            if (wasOnMovie && next == ViewState.MOVIES && focusMovie(selectedCategory)) return;
++            focusEntry();
 +        }
 +    }
 +
@@ -237,7 +250,7 @@ index 0000000..c016654
 +        TextView button = label(text, 15);
 +        button.setTag(key);
 +        button.setFocusable(true);
-+        button.setMinHeight(dp(44));
++        button.setMinHeight(dp(48));
 +        button.setPadding(dp(16), 0, dp(16), 0);
 +        button.setBackground(background(false));
 +        button.setOnFocusChangeListener((view, focused) -> view.setBackground(background(focused)));
@@ -306,6 +319,9 @@ index 0000000..c016654
 +            tab.setPadding(dp(12), dp(6), dp(12), dp(6));
 +            tab.setOnFocusChangeListener((v, focused) -> updateTab(tab, focused));
 +            tab.setOnClickListener(v -> select(name));
++            tab.setOnKeyListener((v, key, event) ->
++                    event.getAction() == KeyEvent.ACTION_DOWN && key == KeyEvent.KEYCODE_DPAD_DOWN
++                            && focusMovie(name));
 +            tabs.addView(tab);
 +        }
 +        String first = categories.containsKey(selectedCategory) ? selectedCategory
@@ -318,10 +334,18 @@ index 0000000..c016654
 +        boolean selected = selectedCategory != null && selectedCategory.contentEquals(tab.getText());
 +        tab.setSelected(selected);
 +        tab.setTextColor(selected || focused ? Color.WHITE : 0xC4FFFFFF);
-+        tab.setBackground(background(focused));
++        tab.setBackground(background(focused, selected));
++    }
++
++    private boolean focusMovie(String name) {
++        if (name == null || viewState != ViewState.MOVIES) return false;
++        select(name);
++        int target = StremioMovieSource.focusIndex(categories.get(name), rememberedMovies.get(name));
++        return target >= 0 && target < cards.getChildCount() && cards.getChildAt(target).requestFocus();
 +    }
 +
 +    private void select(String name) {
++        if (name.equals(selectedCategory) && cards.getChildCount() > 0) return;
 +        selectedCategory = name;
 +        posterGeneration++;
 +        for (int i = 0; i < tabs.getChildCount(); i++) {
@@ -331,30 +355,36 @@ index 0000000..c016654
 +        cards.removeAllViews();
 +        List<Movie> items = categories.get(name);
 +        if (items == null) return;
-+        for (Movie item : items) {
++        for (int position = 0; position < items.size(); position++) {
++            Movie item = items.get(position);
++            FocusAnchor anchor = new FocusAnchor(item.id, position);
 +            LinearLayout card = new LinearLayout(activity);
 +            card.setOrientation(LinearLayout.VERTICAL);
 +            card.setFocusable(true);
 +            card.setTag("movie:" + item.id);
 +            card.setBackground(background(false));
-+            LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(dp(126), dp(160));
++            LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(dp(144), dp(160));
 +            cardParams.setMargins(0, 0, dp(10), 0);
 +            cards.addView(card, cardParams);
 +            ImageView poster = new ImageView(activity);
 +            poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
 +            poster.setBackgroundColor(0x263A465B);
-+            card.addView(poster, new LinearLayout.LayoutParams(-1, dp(122)));
-+            TextView title = label(item.title, 12);
-+            title.setSingleLine(true);
++            card.addView(poster, new LinearLayout.LayoutParams(-1, dp(108)));
++            TextView title = label(item.title, 14);
++            title.setMaxLines(2);
 +            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-+            title.setPadding(dp(8), dp(6), dp(8), 0);
-+            card.addView(title, new LinearLayout.LayoutParams(-1, dp(35)));
++            title.setPadding(dp(8), 0, dp(8), 0);
++            card.addView(title, new LinearLayout.LayoutParams(-1, dp(51)));
 +            card.setContentDescription(item.title);
 +            card.setOnFocusChangeListener((v, focused) -> {
++                if (focused) rememberedMovies.put(name, anchor);
 +                v.animate().scaleX(focused ? 1.04f : 1f).scaleY(focused ? 1.04f : 1f)
 +                        .setDuration(120).start();
 +                v.setBackground(background(focused));
 +            });
++            card.setOnKeyListener((v, key, event) ->
++                    event.getAction() == KeyEvent.ACTION_DOWN && key == KeyEvent.KEYCODE_DPAD_UP
++                            && focusEntry());
 +            card.setOnClickListener(v -> open(item));
 +            if (item.poster != null) loadPoster(item.poster, poster);
 +        }
@@ -447,8 +477,12 @@ index 0000000..c016654
 +    }
 +
 +    private static GradientDrawable background(boolean focused) {
++        return background(focused, false);
++    }
++
++    private static GradientDrawable background(boolean focused, boolean selected) {
 +        GradientDrawable shape = new GradientDrawable();
-+        shape.setColor(focused ? 0x40FFFFFF : 0x1FFFFFFF);
++        shape.setColor(focused ? 0x50FFFFFF : selected ? 0xFF344A68 : 0x1FFFFFFF);
 +        shape.setCornerRadius(18);
 +        shape.setStroke(1, focused ? 0xCCFFFFFF : 0x40FFFFFF);
 +        return shape;
@@ -470,18 +504,19 @@ index 0000000..c016654
 +
 +}
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-index 7ed9572..e8a7e54 100644
+index 7ed9572..33aa5c8 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-@@ -143,6 +143,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -143,6 +143,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
      private AppAdapter adapter;
      private RecyclerView grid;
 +    private ContentRows contentRows;
++    private boolean shelfFromLibrary;
      private FrameLayout root;
      private WallpaperPlayer wallpaperPlayer;
      private GlassView glass;
-@@ -634,6 +635,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -634,6 +636,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          libraryExcludedApps = new HashSet<>(cfg.libraryExcludedApps);
 
          grid = findViewById(R.id.grid);
@@ -491,7 +526,7 @@ index 7ed9572..e8a7e54 100644
          rtlAppGrid = getResources().getBoolean(R.bool.rtl_app_grid);
          // Mirror only the app grid; the header and other locales keep their own layouts.
          // single_row: one span laid out sideways, so the same adapter, glass and dock band serve a scrolling row.
-@@ -1151,6 +1155,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1151,6 +1156,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              recreate();
              return;
          }
@@ -499,7 +534,18 @@ index 7ed9572..e8a7e54 100644
          restartIdleClock();
          promptsPaused = false;
          if (grid.getAdapter() == null) grid.setAdapter(adapter);   // dropped by onTrimMemory
-@@ -1450,8 +1455,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1253,7 +1259,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         // Capture the app before rebinding can move focus and overwrite its key.
+         final String returnKey = lastFocusedKey;
+         final int returnSlot = lastFocused;
+-        final boolean restoreFocus = appLibrary == null && (animate || grid.hasFocus());
++        // An app-list refresh must not send a movie-shelf visitor back to the dock.
++        final boolean restoreFocus = appLibrary == null && (animate || grid.hasFocus())
++                && (contentRows == null || !contentRows.hasFocus());
+         if (restoreFocus) {
+             glassShown = false;
+             glass.setAlpha(0f);
+@@ -1450,8 +1458,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          if (appLibrary != null) appLibrary.refresh();
      }
 
@@ -515,46 +561,55 @@ index 7ed9572..e8a7e54 100644
          super.onDestroy();
          ViewTreeObserver tree = getWindow().getDecorView().getViewTreeObserver();
          if (tree.isAlive()) tree.removeOnGlobalFocusChangeListener(glassFocusListener);
-@@ -1531,6 +1543,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1531,6 +1546,19 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                  return true;
              }
          }
-+        if (!reordering && contentRows != null && event.getAction() == KeyEvent.ACTION_DOWN
-+                && event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP && contentRows.isEntryFocused()) {
-+            focusTile(lastFocused);
-+            return true;
++        if (!reordering && contentRows != null && event.getAction() == KeyEvent.ACTION_DOWN) {
++            View focused = getCurrentFocus();
++            if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN && focused != null
++                    && focused.getId() == R.id.btnLibrary && contentRows.focusEntry()) {
++                shelfFromLibrary = true;
++                return true;
++            }
++            if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP && contentRows.isEntryFocused()) {
++                if (shelfFromLibrary && adapter.isLibraryAt(adapter.appCount())) focusLibrary();
++                else focusTile(lastFocused);
++                return true;
++            }
 +        }
          if (!reordering) return super.dispatchKeyEvent(event);
          if (dockEditing) return dispatchDockEdit(event);
          boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
-@@ -2536,7 +2553,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -2536,7 +2564,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              // One row: Up leaves for the top bar, Down has nowhere to go, and Left/Right walk the whole row,
              // stopping at its two ends (the default focus search scrolls the row to the next tile).
              if (keyCode == KeyEvent.KEYCODE_DPAD_UP) return false;
 -            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return true;
 +            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-+                if (!reordering && contentRows != null) contentRows.focusEntry();
++                if (!reordering && contentRows != null && contentRows.focusEntry()) shelfFromLibrary = false;
 +                return true;
 +            }
              boolean forward = rtlAppGrid ? keyCode == KeyEvent.KEYCODE_DPAD_LEFT : keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
              int last = adapter.focusablePosition(count - 1);
              if (forward && position >= last) {
-@@ -2564,6 +2584,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
-         } else {
+@@ -2565,6 +2596,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
              int lastRowStart = ((count - 1) / COLUMNS) * COLUMNS;
              if (position >= lastRowStart) {
-+                if (!reordering && contentRows != null && contentRows.focusEntry()) return true;
                  if (adapter.isLibraryAt(count)) focusLibrary();
++                else if (!reordering && contentRows != null && contentRows.focusEntry()) shelfFromLibrary = false;
                  return true;
              }
+             target = Math.min(position + COLUMNS, count - 1);
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/StremioMovieSource.java b/launcher/app/src/main/java/com/gathin/tvhome/StremioMovieSource.java
 new file mode 100644
-index 0000000..1a5d77b
+index 0000000..d9faa24
 --- /dev/null
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/StremioMovieSource.java
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,83 @@
 +package com.gathin.tvhome;
 +
++import java.util.List;
 +import java.util.Objects;
 +
 +/** Pure parsing rules for the local-only Stremio preview shelf. */
@@ -572,6 +627,26 @@ index 0000000..1a5d77b
 +        if (!allowed) return ViewState.NEEDS_PERMISSION;
 +        if (!accessible) return ViewState.UNAVAILABLE;
 +        return hasMovies ? ViewState.MOVIES : ViewState.EMPTY;
++    }
++
++    static final class FocusAnchor {
++        final long id;
++        final int index;
++
++        FocusAnchor(long id, int index) {
++            this.id = id;
++            this.index = index;
++        }
++    }
++
++    /** Keep the item if it still exists; if removed, stay near its previous position. */
++    static int focusIndex(List<Movie> visible, FocusAnchor previous) {
++        if (visible == null || visible.isEmpty()) return -1;
++        if (previous == null) return 0;
++        for (int i = 0; i < visible.size(); i++) {
++            if (visible.get(i).id == previous.id) return i;
++        }
++        return Math.max(0, Math.min(previous.index, visible.size() - 1));
 +    }
 +
 +    static final class Movie {
@@ -617,10 +692,10 @@ index 0000000..1a5d77b
 +}
 diff --git a/launcher/app/src/test/java/com/gathin/tvhome/StremioMovieSourceTest.java b/launcher/app/src/test/java/com/gathin/tvhome/StremioMovieSourceTest.java
 new file mode 100644
-index 0000000..88f4c68
+index 0000000..d8075c8
 --- /dev/null
 +++ b/launcher/app/src/test/java/com/gathin/tvhome/StremioMovieSourceTest.java
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,76 @@
 +package com.gathin.tvhome;
 +
 +import static org.junit.Assert.assertEquals;
@@ -631,6 +706,8 @@ index 0000000..88f4c68
 +import com.gathin.tvhome.StremioMovieSource.ViewState;
 +import static org.junit.Assert.assertTrue;
 +import org.junit.Test;
++
++import java.util.List;
 +
 +public final class StremioMovieSourceTest {
 +    @Test public void restrictsShelfToMoviesPublishedByStremio() {
@@ -674,5 +751,24 @@ index 0000000..88f4c68
 +        assertNotEquals(saved, new Movie(16, "New title", null, saved.intent));
 +        assertNotEquals(saved, new Movie(16, "Title", "poster", saved.intent));
 +        assertNotEquals(saved, new Movie(16, "Title", null, "stremio://detail/movie/tt2"));
++    }
++    @Test public void returningToRowSelectsTheSameMovieAfterReordering() {
++        Movie a = new Movie(1, "A", null, null);
++        Movie b = new Movie(2, "B", null, null);
++        assertEquals(1, StremioMovieSource.focusIndex(List.of(b, a),
++                new StremioMovieSource.FocusAnchor(1, 0)));
++    }
++
++    @Test public void removedMovieFallsBackToNearbyVisiblePosition() {
++        List<Movie> items = List.of(new Movie(1, "A", null, null), new Movie(3, "C", null, null));
++        assertEquals(1, StremioMovieSource.focusIndex(items, new StremioMovieSource.FocusAnchor(2, 1)));
++        assertEquals(1, StremioMovieSource.focusIndex(items, new StremioMovieSource.FocusAnchor(4, 9)));
++        assertEquals(0, StremioMovieSource.focusIndex(items, new StremioMovieSource.FocusAnchor(0, -1)));
++    }
++
++    @Test public void emptyAndNewRowsHavePredictableFocusTargets() {
++        List<Movie> items = List.of(new Movie(1, "A", null, null));
++        assertEquals(-1, StremioMovieSource.focusIndex(List.of(), null));
++        assertEquals(0, StremioMovieSource.focusIndex(items, null));
 +    }
 +}

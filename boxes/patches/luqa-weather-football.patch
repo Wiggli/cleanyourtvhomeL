@@ -21,7 +21,7 @@ index 0000000..fc59301
 +    }
 +}
 diff --git a/addons/gozo-football/app/src/main/java/com/wiggli/gozofootball/MatchdayActivity.java b/addons/gozo-football/app/src/main/java/com/wiggli/gozofootball/MatchdayActivity.java
-index 92d476f..b759b5b 100644
+index 92d476f..978c203 100644
 --- a/addons/gozo-football/app/src/main/java/com/wiggli/gozofootball/MatchdayActivity.java
 +++ b/addons/gozo-football/app/src/main/java/com/wiggli/gozofootball/MatchdayActivity.java
 @@ -49,7 +49,7 @@ public final class MatchdayActivity extends Activity {
@@ -46,7 +46,17 @@ index 92d476f..b759b5b 100644
              }
              clock.postDelayed(this, 60_000);
          }
-@@ -107,8 +107,8 @@ public final class MatchdayActivity extends Activity {
+@@ -98,7 +98,8 @@ public final class MatchdayActivity extends Activity {
+     private int teamFilter;
+     private boolean upcoming = true;
+     private boolean teamSettings = true;
+-    private int generation, pending, failures;
++    private int generation, pending;
++    private final ScoreboardLoadStatus listStatus = new ScoreboardLoadStatus();
+
+     @Override protected void onCreate(Bundle state) {
+         super.onCreate(state);
+@@ -107,8 +108,8 @@ public final class MatchdayActivity extends Activity {
          date = LocalDate.now();
          LinearLayout root = column();
          root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -57,7 +67,17 @@ index 92d476f..b759b5b 100644
          controls = column();
          root.addView(controls);
          LinearLayout body = row();
-@@ -212,19 +212,17 @@ public final class MatchdayActivity extends Activity {
+@@ -184,7 +185,8 @@ public final class MatchdayActivity extends Activity {
+         generation++;
+         for (Future<?> request : requests) request.cancel(true);
+         requests.clear();
+-        pending = failures = 0;
++        pending = 0;
++        listStatus.cancelLoad();
+     }
+
+     private List<String> leagues() {
+@@ -212,19 +214,17 @@ public final class MatchdayActivity extends Activity {
          loadDay(false);
      }
 
@@ -81,7 +101,26 @@ index 92d476f..b759b5b 100644
      }
 
      private void loadDay(boolean inPlace) {
-@@ -312,7 +310,7 @@ public final class MatchdayActivity extends Activity {
+@@ -232,6 +232,7 @@ public final class MatchdayActivity extends Activity {
+         List<String> enabled = leagues();
+         pending = enabled.size();
+         if (!inPlace) {
++            listStatus.clearList();
+             games.clear();
+             competitionFilter = null;
+             for (String league : enabled) games.put(league, new ArrayList<>());
+@@ -251,8 +252,9 @@ public final class MatchdayActivity extends Activity {
+                 runOnUiThread(() -> {
+                     if (generation != token) return;
+                     if (loaded != null) games.put(league, loaded);
+-                    else failures++;
++                    else listStatus.requestFailed();
+                     if (--pending == 0) {
++                        listStatus.finishList();
+                         View focused = getCurrentFocus();
+                         Object tag = focused == null ? null : focused.getTag();
+                         int position = scroll.getScrollY();
+@@ -312,7 +314,7 @@ public final class MatchdayActivity extends Activity {
              }
              button(days, "›", false, () -> moveWeek(7)).setContentDescription("Next week");
              if (today.isBefore(week) || today.isAfter(week.plusDays(6))) {
@@ -90,7 +129,46 @@ index 92d476f..b759b5b 100644
              }
          } else if (page == Page.FAVOURITES) {
              LinearLayout tabsRow = row();
-@@ -548,8 +546,11 @@ public final class MatchdayActivity extends Activity {
+@@ -423,6 +425,7 @@ public final class MatchdayActivity extends Activity {
+                 gameRow(game, favourite);
+             }
+         }
++        int failures = listStatus.displayedFailures();
+         if (!any && total == 0 && failures == 0) {
+             note(games.isEmpty() ? "Choose competitions in Settings to see their matches."
+                     : "No matches in your selected competitions on this date.");
+@@ -452,6 +455,7 @@ public final class MatchdayActivity extends Activity {
+
+     private void showSchedule() {
+         cancelRequests();
++        listStatus.clearList();
+         schedule.clear();
+         leagues();
+         SharedPreferences prefs = FootballConfig.preferences(this);
+@@ -477,11 +481,12 @@ public final class MatchdayActivity extends Activity {
+                     List<MatchdayFeed.Game> loaded = result;
+                     runOnUiThread(() -> {
+                         if (token != generation) return;
+-                        if (loaded == null) failures++;
++                        if (loaded == null) listStatus.requestFailed();
+                         else for (MatchdayFeed.Game game : loaded) {
+                             if (FootballConfig.isCompetitionEnabled(prefs, game.league)) schedule.put(game.id, game);
+                         }
+                         if (--pending == 0) {
++                            listStatus.finishList();
+                             View focused = getCurrentFocus();
+                             Object tag = focused == null ? null : focused.getTag();
+                             renderSchedule();
+@@ -527,7 +532,7 @@ public final class MatchdayActivity extends Activity {
+             gameRow(game, true);
+         }
+         if (ordered.isEmpty()) note(upcoming ? "No upcoming fixtures found." : "No recent results found.");
+-        if (failures > 0) {
++        if (listStatus.displayedFailures() > 0) {
+             note("Some team schedules are unavailable.");
+             contentAction("Try again", this::showSchedule);
+         }
+@@ -548,8 +553,11 @@ public final class MatchdayActivity extends Activity {
          match.setFocusable(true);
          match.setOnClickListener(view -> openGame(game));
          String statusText = gameStatus(game);
@@ -103,7 +181,7 @@ index 92d476f..b759b5b 100644
          LinearLayout timing = column();
          timing.addView(label(kickoff(game), 19, INK, true));
          if (page == Page.FAVOURITES || (competitionFilter == null && favourite)) {
-@@ -561,15 +562,13 @@ public final class MatchdayActivity extends Activity {
+@@ -561,15 +569,13 @@ public final class MatchdayActivity extends Activity {
          match.addView(timing, new LinearLayout.LayoutParams(dp(155), -2));
          LinearLayout teams = column();
          addWeighted(match, teams);
@@ -120,7 +198,7 @@ index 92d476f..b759b5b 100644
          addFixed(match, status, 98);
          TextView affordance = centred(favourite && page == Page.MATCHES ? "★" : "›", 19, favourite ? ACCENT : MUTED);
          addFixed(match, affordance, 28);
-@@ -1174,7 +1173,7 @@ public final class MatchdayActivity extends Activity {
+@@ -1174,7 +1180,7 @@ public final class MatchdayActivity extends Activity {
          button.setTag(title);
          button.setFocusable(true);
          button.setPadding(dp(14), dp(6), dp(14), dp(6));
@@ -129,6 +207,39 @@ index 92d476f..b759b5b 100644
          button.setBackground(focusSurface(active ? SELECTED : SURFACE));
          button.setOnClickListener(view -> {
              action.run();
+diff --git a/addons/gozo-football/app/src/main/java/com/wiggli/gozofootball/ScoreboardLoadStatus.java b/addons/gozo-football/app/src/main/java/com/wiggli/gozofootball/ScoreboardLoadStatus.java
+new file mode 100644
+index 0000000..4d2fc88
+--- /dev/null
++++ b/addons/gozo-football/app/src/main/java/com/wiggli/gozofootball/ScoreboardLoadStatus.java
+@@ -0,0 +1,27 @@
++package com.wiggli.gozofootball;
++
++/** Keeps the warning with its displayed list even while another match request is running. */
++final class ScoreboardLoadStatus {
++    private int loadingFailures;
++    private int displayedFailures;
++
++    void clearList() {
++        displayedFailures = 0;
++    }
++
++    void cancelLoad() {
++        loadingFailures = 0;
++    }
++
++    void requestFailed() {
++        loadingFailures++;
++    }
++
++    void finishList() {
++        displayedFailures = loadingFailures;
++    }
++
++    int displayedFailures() {
++        return displayedFailures;
++    }
++}
 diff --git a/addons/gozo-football/app/src/test/java/com/wiggli/gozofootball/LiveRefreshTest.java b/addons/gozo-football/app/src/test/java/com/wiggli/gozofootball/LiveRefreshTest.java
 new file mode 100644
 index 0000000..8a6d6da
@@ -169,19 +280,121 @@ index 0000000..8a6d6da
 +        assertFalse(LiveRefresh.shouldPoll("pre", KICKOFF, true, KICKOFF));
 +    }
 +}
+diff --git a/addons/gozo-football/app/src/test/java/com/wiggli/gozofootball/ScoreboardLoadStatusTest.java b/addons/gozo-football/app/src/test/java/com/wiggli/gozofootball/ScoreboardLoadStatusTest.java
+new file mode 100644
+index 0000000..ea4a1dd
+--- /dev/null
++++ b/addons/gozo-football/app/src/test/java/com/wiggli/gozofootball/ScoreboardLoadStatusTest.java
+@@ -0,0 +1,39 @@
++package com.wiggli.gozofootball;
++
++import static org.junit.Assert.assertEquals;
++import org.junit.Test;
++
++public final class ScoreboardLoadStatusTest {
++    @Test
++    public void openingDetailsDoesNotEraseWarningsFromTheMatchList() {
++        ScoreboardLoadStatus status = new ScoreboardLoadStatus();
++        status.requestFailed();
++        status.finishList();
++        status.cancelLoad();
++        assertEquals(1, status.displayedFailures());
++    }
++
++    @Test
++    public void onlyCompletedReplacementChangesTheWarning() {
++        ScoreboardLoadStatus status = new ScoreboardLoadStatus();
++        status.requestFailed();
++        status.finishList();
++        status.cancelLoad();
++        status.requestFailed();
++        status.requestFailed();
++        assertEquals(1, status.displayedFailures());
++        status.cancelLoad();
++        status.finishList();
++        assertEquals(0, status.displayedFailures());
++    }
++
++    @Test
++    public void switchingListsDoesNotCarryThePreviousDateOrTeamWarning() {
++        ScoreboardLoadStatus status = new ScoreboardLoadStatus();
++        status.requestFailed();
++        status.finishList();
++        status.cancelLoad();
++        status.clearList();
++        assertEquals(0, status.displayedFailures());
++    }
++}
+diff --git a/addons/weather/app/src/main/java/io/github/sumyabazar1/weather/CitySearch.java b/addons/weather/app/src/main/java/io/github/sumyabazar1/weather/CitySearch.java
+new file mode 100644
+index 0000000..b41da14
+--- /dev/null
++++ b/addons/weather/app/src/main/java/io/github/sumyabazar1/weather/CitySearch.java
+@@ -0,0 +1,25 @@
++package io.github.sumyabazar1.weather;
++
++/** Tracks the active query; repeated OK presses do not enqueue the same request. */
++final class CitySearch {
++    static final int DUPLICATE = -1;
++    private int generation;
++    private String pending;
++
++    int start(String query) {
++        if (query.equals(pending)) return DUPLICATE;
++        pending = query;
++        return ++generation;
++    }
++
++    void cancel() {
++        pending = null;
++        ++generation;
++    }
++
++    boolean complete(int attempt) {
++        if (pending == null || generation != attempt) return false;
++        pending = null;
++        return true;
++    }
++}
 diff --git a/addons/weather/app/src/main/java/io/github/sumyabazar1/weather/WeatherActivity.java b/addons/weather/app/src/main/java/io/github/sumyabazar1/weather/WeatherActivity.java
-index 383098f..c96f466 100644
+index 383098f..6a60247 100644
 --- a/addons/weather/app/src/main/java/io/github/sumyabazar1/weather/WeatherActivity.java
 +++ b/addons/weather/app/src/main/java/io/github/sumyabazar1/weather/WeatherActivity.java
-@@ -48,6 +48,7 @@ public final class WeatherActivity extends Activity {
-     private int searchId; // City searches are independent of forecast refreshes.
+@@ -16,7 +16,6 @@ import android.widget.ArrayAdapter;
+ import android.widget.EditText;
+ import android.widget.LinearLayout;
+ import android.widget.TextView;
+-import android.widget.Toast;
+
+ import java.time.format.TextStyle;
+ import java.util.ArrayList;
+@@ -42,12 +41,14 @@ public final class WeatherActivity extends Activity {
+     private View root;
+     private View content;
+     private TextView message;
++    private TextView citySearchStatus;
+     private boolean shown;
+     private boolean resumed;
+     private int requestId;
+-    private int searchId; // City searches are independent of forecast refreshes.
++    private final CitySearch citySearch = new CitySearch();
      private Forecast.Report lastReport;
      private Date updatedAt;
 +    private boolean refreshFailed;
      /** Saved choices, falling back to options.xml until the owner changes them. */
      private int forecastDays;
      private boolean showHumidity;
-@@ -115,12 +116,16 @@ public final class WeatherActivity extends Activity {
+@@ -88,7 +89,8 @@ public final class WeatherActivity extends Activity {
+         super.onPause();
+         resumed = false;
+         requestId++;
+-        searchId++;
++        citySearch.cancel();
++        if (citySearchStatus != null) citySearchStatus.setVisibility(View.GONE);
+         main.removeCallbacks(tick);   // nothing runs while the page is not on screen
+     }
+
+@@ -115,12 +117,16 @@ public final class WeatherActivity extends Activity {
              Forecast.Report result = report;
              main.post(() -> {
                  if (isDestroyed() || !resumed || request != requestId) return;
@@ -199,7 +412,7 @@ index 383098f..c96f466 100644
                  main.postDelayed(tick, result != null ? Forecast.REFRESH_MS : Forecast.RETRY_MS);
              });
          });
-@@ -191,11 +196,11 @@ public final class WeatherActivity extends Activity {
+@@ -191,11 +197,11 @@ public final class WeatherActivity extends Activity {
                  int pad = Math.round(14 * getResources().getDisplayMetrics().density);
                  card.setPadding(pad, pad, pad, pad);
                  TextView sky = card.findViewById(R.id.daySky);
@@ -214,7 +427,7 @@ index 383098f..c96f466 100644
                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
                  lp.setMarginEnd(i < count - 1 ? Math.round(12 * getResources().getDisplayMetrics().density) : 0);
                  card.setLayoutParams(lp);
-@@ -203,12 +208,20 @@ public final class WeatherActivity extends Activity {
+@@ -203,12 +209,20 @@ public final class WeatherActivity extends Activity {
              days.addView(card);
          }
 
@@ -237,7 +450,119 @@ index 383098f..c96f466 100644
      private void readOptions() {
          forecastDays = Forecast.forecastDays(options.getInt("forecast_days",
                  getResources().getInteger(R.integer.forecast_days)));
-@@ -369,6 +382,9 @@ public final class WeatherActivity extends Activity {
+@@ -298,62 +312,92 @@ public final class WeatherActivity extends Activity {
+
+     /** Type a city, pick it from the matches, keep it. Back leaves the current place as it was. */
+     private void pickCity() {
+-        searchId++;
++        pickCity("");
++    }
++
++    private void pickCity(String draft) {
+         EditText name = new EditText(this);
+         name.setSingleLine(true);
+         name.setHint(R.string.pick_hint);
+         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+         name.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
++        name.setText(draft);
++        name.setSelection(name.length());
+         int pad = Math.round(24 * getResources().getDisplayMetrics().density);
+         LinearLayout box = new LinearLayout(this);
++        box.setOrientation(LinearLayout.VERTICAL);
+         box.setPadding(pad, pad / 2, pad, 0);
+         box.addView(name, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                 LinearLayout.LayoutParams.WRAP_CONTENT));
++        TextView status = new TextView(this);
++        status.setTextSize(17);
++        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
++        status.setVisibility(View.GONE);
++        box.addView(status);
+         AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                 .setTitle(R.string.pick_title)
+                 .setView(box)
+-                .setPositiveButton(R.string.pick_search, (d, w) -> search(name.getText().toString()))
++                .setPositiveButton(R.string.pick_search, null)
+                 .create();
+-        name.setOnEditorActionListener((v, action, event) -> {
+-            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+-            dialog.dismiss();
+-            search(name.getText().toString());
++        Runnable submit = () -> searchCity(dialog, name, status);
++        name.setOnEditorActionListener((view, action, event) -> {
++            boolean enter = event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER
++                    && event.getAction() == android.view.KeyEvent.ACTION_DOWN;
++            if (action != EditorInfo.IME_ACTION_SEARCH && !enter) return false;
++            submit.run();
+             return true;
+         });
++        citySearchStatus = status;
++        dialog.setOnDismissListener(ignored -> {
++            if (citySearchStatus == status) {
++                citySearch.cancel();
++                citySearchStatus = null;
++            }
++        });
+         dialog.show();
++        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> submit.run());
+         name.requestFocus();
+     }
+
+-    private void search(String typed) {
+-        if (!resumed) return;
+-        int search = ++searchId;
+-        if (typed.trim().isEmpty()) {
+-            pickCity();
++    private void searchCity(AlertDialog dialog, EditText name, TextView status) {
++        if (!resumed || !dialog.isShowing()) return;
++        String query = name.getText().toString().trim();
++        status.setVisibility(View.VISIBLE);
++        if (query.isEmpty()) {
++            citySearch.cancel();
++            status.setText(R.string.pick_first);
++            name.requestFocus();
+             return;
+         }
++        int attempt = citySearch.start(query);
++        if (attempt == CitySearch.DUPLICATE) return;
++        status.setText(R.string.searching_city);
+         io.execute(() -> {
+             List<Forecast.Place> found;
+             try {
+-                found = Forecast.search(typed);
++                found = Forecast.search(query);
+             } catch (Exception e) {
+                 found = null;
+             }
+             List<Forecast.Place> places = found;
+             main.post(() -> {
+-                if (isDestroyed() || !resumed || search != searchId) return;
+-                if (places == null) {
+-                    Toast.makeText(this, R.string.offline, Toast.LENGTH_LONG).show();
++                if (isDestroyed() || !resumed || !dialog.isShowing() || !citySearch.complete(attempt)) return;
++                if (!query.equals(name.getText().toString().trim())) {
++                    status.setVisibility(View.GONE);
++                } else if (places == null) {
++                    status.setText(R.string.search_city_unavailable);
+                 } else if (places.isEmpty()) {
+-                    Toast.makeText(this, getString(R.string.pick_none, typed.trim()), Toast.LENGTH_LONG).show();
+-                    pickCity();
++                    status.setText(getString(R.string.pick_none, query));
++                    name.requestFocus();
+                 } else {
+-                    choose(places);
++                    dialog.dismiss();
++                    choose(places, query);
+                 }
+             });
+         });
+     }
+
+-    private void choose(List<Forecast.Place> places) {
++    private void choose(List<Forecast.Place> places, String query) {
+         CharSequence[] rows = new CharSequence[places.size()];
+         for (int i = 0; i < rows.length; i++) {
+             Forecast.Place p = places.get(i);
+@@ -369,12 +413,17 @@ public final class WeatherActivity extends Activity {
                              .putLong("lon", Double.doubleToRawLongBits(p.longitude))
                              .apply();
                      lastReport = null;
@@ -247,6 +572,14 @@ index 383098f..c96f466 100644
                      shown = false;
                      content.setVisibility(View.INVISIBLE);
                      message.setVisibility(View.VISIBLE);
+                     message.setText(R.string.loading);
+                     refresh();
+                 })
++                .setNegativeButton(R.string.change_city, (dialog, which) -> pickCity(query))
++                .setOnCancelListener(dialog -> pickCity(query))
+                 .show();
+     }
+ }
 diff --git a/addons/weather/app/src/main/res/layout/activity_weather.xml b/addons/weather/app/src/main/res/layout/activity_weather.xml
 index 06a8aa6..8629dfd 100644
 --- a/addons/weather/app/src/main/res/layout/activity_weather.xml
@@ -288,7 +621,7 @@ index 06a8aa6..8629dfd 100644
      </LinearLayout>
  </FrameLayout>
 diff --git a/addons/weather/app/src/main/res/values-de/strings.xml b/addons/weather/app/src/main/res/values-de/strings.xml
-index 2d1e4eb..2b2f72d 100644
+index 2d1e4eb..5df5365 100644
 --- a/addons/weather/app/src/main/res/values-de/strings.xml
 +++ b/addons/weather/app/src/main/res/values-de/strings.xml
 @@ -8,6 +8,7 @@
@@ -299,8 +632,17 @@ index 2d1e4eb..2b2f72d 100644
      <string name="change_city">Stadt ändern</string>
      <string name="weather_settings">Wetter-Einstellungen</string>
      <string name="settings_done">Fertig</string>
+@@ -29,6 +30,8 @@
+     <string name="pick_title">Welche Stadt?</string>
+     <string name="pick_hint">Name der Stadt, z. B. Hamburg</string>
+     <string name="pick_search">Suchen</string>
++    <string name="searching_city">Orte werden gesucht…</string>
++    <string name="search_city_unavailable">Die Ortssuche ist nicht verfügbar. Erneut versuchen.</string>
+     <string name="pick_none">Kein Ort namens \"%1$s\"</string>
+     <string name="pick_first">Wähle eine Stadt, um ihr Wetter zu sehen.</string>
+
 diff --git a/addons/weather/app/src/main/res/values-es/strings.xml b/addons/weather/app/src/main/res/values-es/strings.xml
-index 84109d3..dce91f2 100644
+index 84109d3..2d685e9 100644
 --- a/addons/weather/app/src/main/res/values-es/strings.xml
 +++ b/addons/weather/app/src/main/res/values-es/strings.xml
 @@ -11,6 +11,7 @@
@@ -311,8 +653,17 @@ index 84109d3..dce91f2 100644
      <string name="change_city">Cambiar ciudad</string>
      <string name="weather_settings">Ajustes del tiempo</string>
      <string name="settings_done">Listo</string>
+@@ -36,6 +37,8 @@
+     <string name="pick_title">¿Qué ciudad?</string>
+     <string name="pick_hint">Nombre de la ciudad, p. ej. Madrid</string>
+     <string name="pick_search">Buscar</string>
++    <string name="searching_city">Buscando ciudades…</string>
++    <string name="search_city_unavailable">La búsqueda de ciudades no está disponible. Inténtalo de nuevo.</string>
+     <string name="pick_none">No hay ningún lugar llamado \"%1$s\"</string>
+     <string name="pick_first">Elige una ciudad para ver su tiempo.</string>
+
 diff --git a/addons/weather/app/src/main/res/values-fr/strings.xml b/addons/weather/app/src/main/res/values-fr/strings.xml
-index ce0aa52..10b65af 100644
+index ce0aa52..3678480 100644
 --- a/addons/weather/app/src/main/res/values-fr/strings.xml
 +++ b/addons/weather/app/src/main/res/values-fr/strings.xml
 @@ -11,6 +11,7 @@
@@ -323,8 +674,17 @@ index ce0aa52..10b65af 100644
      <string name="change_city">Changer de ville</string>
      <string name="loading">Chargement de la météo…</string>
      <string name="offline">Open-Meteo est injoignable. Vérifiez la connexion Internet de la TV ; nouvel essai dans 5 minutes.</string>
+@@ -18,6 +19,8 @@
+     <string name="pick_title">Quelle ville ?</string>
+     <string name="pick_hint">Nom de la ville, par ex. Lyon</string>
+     <string name="pick_search">Rechercher</string>
++    <string name="searching_city">Recherche de villes…</string>
++    <string name="search_city_unavailable">La recherche de villes est indisponible. Réessayez.</string>
+     <string name="pick_none">Aucun lieu nommé « %1$s »</string>
+     <string name="pick_first">Choisissez une ville pour voir sa météo.</string>
+
 diff --git a/addons/weather/app/src/main/res/values-it/strings.xml b/addons/weather/app/src/main/res/values-it/strings.xml
-index 28177f3..a5a94a5 100644
+index 28177f3..cfc3dba 100644
 --- a/addons/weather/app/src/main/res/values-it/strings.xml
 +++ b/addons/weather/app/src/main/res/values-it/strings.xml
 @@ -29,6 +29,7 @@
@@ -335,8 +695,17 @@ index 28177f3..a5a94a5 100644
      <string name="change_city">Cambia città</string>
      <string name="loading">Caricamento del meteo…</string>
      <string name="offline">Impossibile raggiungere Open-Meteo. Controlla la connessione a Internet della TV; riprova tra 5 minuti.</string>
+@@ -36,6 +37,8 @@
+     <string name="pick_title">Quale città?</string>
+     <string name="pick_hint">Nome della città, es. Roma</string>
+     <string name="pick_search">Cerca</string>
++    <string name="searching_city">Ricerca di città…</string>
++    <string name="search_city_unavailable">La ricerca di città non è disponibile. Riprova.</string>
+     <string name="pick_none">Nessun luogo chiamato \"%1$s\"</string>
+     <string name="pick_first">Scegli una città per vederne il meteo.</string>
+
 diff --git a/addons/weather/app/src/main/res/values-ko/strings.xml b/addons/weather/app/src/main/res/values-ko/strings.xml
-index 8c1e098..bd53d1e 100644
+index 8c1e098..6813ca9 100644
 --- a/addons/weather/app/src/main/res/values-ko/strings.xml
 +++ b/addons/weather/app/src/main/res/values-ko/strings.xml
 @@ -27,6 +27,7 @@
@@ -347,8 +716,17 @@ index 8c1e098..bd53d1e 100644
      <string name="change_city">도시 바꾸기</string>
      <string name="loading">날씨를 불러오는 중…</string>
      <string name="offline">Open-Meteo에 연결할 수 없습니다. TV의 인터넷 연결을 확인하세요. 5분 뒤에 다시 시도합니다.</string>
+@@ -34,6 +35,8 @@
+     <string name="pick_title">어느 도시인가요?</string>
+     <string name="pick_hint">도시 이름. 예: 서울</string>
+     <string name="pick_search">검색</string>
++    <string name="searching_city">도시를 검색하는 중…</string>
++    <string name="search_city_unavailable">도시를 검색할 수 없습니다. 다시 시도하세요.</string>
+     <string name="pick_none">\"%1$s\"에 해당하는 곳이 없습니다</string>
+     <string name="pick_first">날씨를 볼 도시를 고르세요.</string>
+
 diff --git a/addons/weather/app/src/main/res/values-nl/strings.xml b/addons/weather/app/src/main/res/values-nl/strings.xml
-index 89fb0f9..0c647ff 100644
+index 89fb0f9..e7facca 100644
 --- a/addons/weather/app/src/main/res/values-nl/strings.xml
 +++ b/addons/weather/app/src/main/res/values-nl/strings.xml
 @@ -14,6 +14,7 @@
@@ -359,8 +737,17 @@ index 89fb0f9..0c647ff 100644
      <string name="change_city">Andere stad</string>
      <string name="weather_settings">Weerinstellingen</string>
      <string name="settings_done">Klaar</string>
+@@ -38,6 +39,8 @@
+     <string name="pick_title">Welke stad?</string>
+     <string name="pick_hint">Stadsnaam, bv. Brussel</string>
+     <string name="pick_search">Zoeken</string>
++    <string name="searching_city">Zoeken naar plaatsen…</string>
++    <string name="search_city_unavailable">Zoeken naar plaatsen is niet beschikbaar. Probeer het opnieuw.</string>
+     <string name="pick_none">Geen plaats gevonden voor \"%1$s\"</string>
+     <string name="pick_first">Kies een stad om het weer te zien.</string>
+
 diff --git a/addons/weather/app/src/main/res/values-ru/strings.xml b/addons/weather/app/src/main/res/values-ru/strings.xml
-index 058829c..a297fd2 100644
+index 058829c..4a5a58d 100644
 --- a/addons/weather/app/src/main/res/values-ru/strings.xml
 +++ b/addons/weather/app/src/main/res/values-ru/strings.xml
 @@ -11,6 +11,7 @@
@@ -371,8 +758,17 @@ index 058829c..a297fd2 100644
      <string name="change_city">Сменить город</string>
      <string name="weather_settings">Настройки погоды</string>
      <string name="settings_done">Готово</string>
+@@ -37,6 +38,8 @@
+     <string name="pick_title">Какой город?</string>
+     <string name="pick_hint">Название города, например Улан-Батор</string>
+     <string name="pick_search">Найти</string>
++    <string name="searching_city">Поиск городов…</string>
++    <string name="search_city_unavailable">Поиск городов недоступен. Попробуйте ещё раз.</string>
+     <string name="pick_none">Место с названием \"%1$s\" не найдено</string>
+     <string name="pick_first">Выберите город, чтобы увидеть погоду.</string>
+
 diff --git a/addons/weather/app/src/main/res/values-tr/strings.xml b/addons/weather/app/src/main/res/values-tr/strings.xml
-index 1730fab..6c9f7b2 100644
+index 1730fab..1222139 100644
 --- a/addons/weather/app/src/main/res/values-tr/strings.xml
 +++ b/addons/weather/app/src/main/res/values-tr/strings.xml
 @@ -28,6 +28,7 @@
@@ -383,8 +779,17 @@ index 1730fab..6c9f7b2 100644
      <string name="change_city">Şehri değiştir</string>
      <string name="loading">Hava durumu yükleniyor…</string>
      <string name="offline">Open-Meteo ulaşılabilir değil. TV\'nizin internet bağlantısını kontrol edin; 5 dakika içinde tekrar dener.</string>
+@@ -35,6 +36,8 @@
+     <string name="pick_title">Hangi şehir?</string>
+     <string name="pick_hint">Şehir adı, örn. Ödemiş</string>
+     <string name="pick_search">Ara</string>
++    <string name="searching_city">Şehirler aranıyor…</string>
++    <string name="search_city_unavailable">Şehir arama kullanılamıyor. Tekrar deneyin.</string>
+     <string name="pick_none">\"%1$s\" adında bir yer yok</string>
+     <string name="pick_first">Hava durumunu görmek için bir şehir seçin.</string>
+
 diff --git a/addons/weather/app/src/main/res/values/strings.xml b/addons/weather/app/src/main/res/values/strings.xml
-index 5508154..98bb075 100644
+index 5508154..d80c563 100644
 --- a/addons/weather/app/src/main/res/values/strings.xml
 +++ b/addons/weather/app/src/main/res/values/strings.xml
 @@ -14,6 +14,7 @@
@@ -395,3 +800,66 @@ index 5508154..98bb075 100644
      <string name="change_city">Change city</string>
      <string name="weather_settings">Weather settings</string>
      <string name="settings_done">Done</string>
+@@ -38,6 +39,8 @@
+     <string name="pick_title">Which city?</string>
+     <string name="pick_hint">City name, e.g. Ulaanbaatar</string>
+     <string name="pick_search">Search</string>
++    <string name="searching_city">Searching for cities…</string>
++    <string name="search_city_unavailable">City search is unavailable. Try again.</string>
+     <string name="pick_none">No place called \"%1$s\"</string>
+     <string name="pick_first">Choose a city to see its weather.</string>
+
+diff --git a/addons/weather/app/src/test/java/io/github/sumyabazar1/weather/CitySearchTest.java b/addons/weather/app/src/test/java/io/github/sumyabazar1/weather/CitySearchTest.java
+new file mode 100644
+index 0000000..9d3b9c0
+--- /dev/null
++++ b/addons/weather/app/src/test/java/io/github/sumyabazar1/weather/CitySearchTest.java
+@@ -0,0 +1,37 @@
++package io.github.sumyabazar1.weather;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertNotEquals;
++import static org.junit.Assert.assertTrue;
++
++import org.junit.Test;
++
++public final class CitySearchTest {
++    @Test
++    public void aNewSearchDiscardsLateReplies() {
++        CitySearch search = new CitySearch();
++        int first = search.start("Luqa");
++        int second = search.start("Victoria");
++        assertFalse(search.complete(first));
++        assertTrue(search.complete(second));
++    }
++
++    @Test
++    public void aDismissedSearchCannotOpenResults() {
++        CitySearch search = new CitySearch();
++        int dismissed = search.start("Luqa");
++        search.cancel();
++        assertFalse(search.complete(dismissed));
++        assertTrue(search.complete(search.start("Luqa")));
++    }
++
++    @Test
++    public void repeatedRemotePressesDoNotQueueMoreSearchesButRetryIsAvailable() {
++        CitySearch search = new CitySearch();
++        int first = search.start("Luqa");
++        assertEquals(CitySearch.DUPLICATE, search.start("Luqa"));
++        assertTrue(search.complete(first));
++        assertNotEquals(CitySearch.DUPLICATE, search.start("Luqa"));
++    }
++}
+diff --git a/themes/family-gozo/config.json b/themes/family-gozo/config.json
+index c944690..5006e14 100644
+--- a/themes/family-gozo/config.json
++++ b/themes/family-gozo/config.json
+@@ -30,5 +30,5 @@
+   "wallpaper_order": "sequential",
+   "wallpaper_dim": 20,
+   "clock_wallpaper_dim": 25,
+-  "wallpaper_captions": true
++  "wallpaper_captions": false
+ }
