@@ -6,7 +6,7 @@ From `launcher/`:
 
 ```sh
 ./gradlew -PlauncherApplicationId=com.gathin.tvhome.birzpilot \
-  -PpreviewVersionCode=19 testDebugUnitTest assembleDebug
+  -PpreviewVersionCode=20 testDebugUnitTest assembleDebug
 ```
 
 Open **Birżebbuġa Preview** once to create its own files directory. Use this example only in the preview package's config, not the existing launcher's config. Keep any existing preview preferences when merging. On-device smoke test: Home still returns to the original launcher; Settings offers **Show Stremio movies** only when Android permission is needed; Down from the dock enters the Stremio shelf when it has movies, Down reaches a title, and Up returns to the dock. **Apps** remains a separate button. Check both populated and empty states. The movie detail should open in Stremio.
