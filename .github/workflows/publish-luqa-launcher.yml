@@ -8,10 +8,8 @@ on:
     branches: [main]
     paths:
       - "launcher/**"
-      - "addons/gozo-football/**"
       - "addons/weather/**"
       - "fork/luqa-launcher-updater/**"
-      - ".github/workflows/publish-luqa-launcher.yml"
 
 concurrency:
   group: publish-luqa-launcher

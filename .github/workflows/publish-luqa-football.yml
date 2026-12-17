@@ -1,0 +1,129 @@
+name: Publish Luqa Football only
+
+# Football can ship independently; this workflow never publishes a launcher OTA.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "addons/gozo-football/**"
+
+concurrency:
+  group: publish-luqa-football
+  cancel-in-progress: false
+
+jobs:
+  publish-football:
+    if: github.repository == 'Wiggli/cleanyourtvhomeL' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platforms;android-34 build-tools;34.0.0
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore Luqa signing key
+        env:
+          LUQA_DEBUG_KEYSTORE_BASE64: ${{ secrets.LUQA_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$LUQA_DEBUG_KEYSTORE_BASE64"
+          umask 077
+          keystore="$RUNNER_TEMP/football.keystore"
+          printf '%s' "$LUQA_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          expected=22651e080d08aaf602c40910462d2347f4969c299d8467797560a886c1f32548
+          cert=$(keytool -list -v -keystore "$keystore" -storepass android -alias androiddebugkey |
+            sed -n 's/^ *SHA256: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          test "$cert" = "$expected"
+          echo "LUQA_KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
+
+      - name: Test, lint and build Football
+        working-directory: addons/gozo-football
+        run: |
+          set -euo pipefail
+          version_code=$(date -u +%y%j%H%M)
+          VERSION_CODE="$version_code" python3 - <<'PY'
+          from pathlib import Path
+          import os, re
+          path = Path("app/build.gradle")
+          source = path.read_text()
+          code = os.environ["VERSION_CODE"]
+          source, count = re.subn(r"(?m)^(\s*versionCode\s+)\d+$", lambda m: m[1]+code, source)
+          if count != 1:
+              raise SystemExit("Expected one versionCode")
+          source, count = re.subn(r"(?m)^(\s*versionName\s+')([^']+)'$",
+              lambda m: f"{m[1]}{m[2]}.luqa.football.{os.environ['GITHUB_RUN_NUMBER']}'", source)
+          if count != 1:
+              raise SystemExit("Expected one versionName")
+          path.write_text(source)
+          PY
+          chmod +x gradlew
+          ./gradlew --no-daemon clean testReleaseUnitTest lintRelease assembleRelease \
+            -Pandroid.injected.signing.store.file="$LUQA_KEYSTORE_PATH" \
+            -Pandroid.injected.signing.store.password=android \
+            -Pandroid.injected.signing.key.alias=androiddebugkey \
+            -Pandroid.injected.signing.key.password=android
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/gozo-football.apk"
+
+      - name: Verify the signed package
+        run: |
+          set -euo pipefail
+          sha="$ANDROID_HOME/build-tools/34.0.0"
+          apk="$RUNNER_TEMP/gozo-football.apk"
+          expected=22651e080d08aaf602c40910462d2347f4969c299d8467797560a886c1f32548
+          cert=$("$sha/apksigner" verify --print-certs "$apk" |
+            sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          test "$cert" = "$expected"
+          badging=$("$sha/aapt" dump badging "$apk" | sed -n '1p')
+          case "$badging" in
+            "package: name='com.wiggli.gozofootball' "*) ;;
+            *) echo "Unexpected Football package"; exit 1 ;;
+          esac
+          printf '%s\n' "$badging"
+          cd "$RUNNER_TEMP"
+          sha256sum gozo-football.apk > gozo-football.sha256
+          APK_BADGING="$badging" python3 - <<'PY'
+          from pathlib import Path
+          import json, os, re
+          metadata = os.environ["APK_BADGING"]
+          code = int(re.search(r"versionCode='(\d+)'", metadata)[1])
+          version = re.search(r"versionName='([^']+)'", metadata)[1]
+          digest = Path("gozo-football.sha256").read_text().split()[0]
+          Path("football-update.json").write_text(json.dumps({
+              "package": "com.wiggli.gozofootball",
+              "commit": os.environ["GITHUB_SHA"],
+              "versionCode": code,
+              "versionName": version,
+              "sha256": digest
+          }, indent=2) + "\n")
+          PY
+
+      - name: Publish Football without modifying the launcher release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Never publish this manual release over a newer source revision.
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
+          tag=luqa-football-latest
+          notes="Signed Gozo Football only, built from $GITHUB_SHA. Does not update the launcher or Weather."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release download "$tag" --pattern football-update.json --dir "$RUNNER_TEMP/previous"
+            jq -en --slurpfile old "$RUNNER_TEMP/previous/football-update.json" \
+              --slurpfile new "$RUNNER_TEMP/football-update.json" '$new[0].versionCode > $old[0].versionCode'
+            gh release upload "$tag" "$RUNNER_TEMP/gozo-football.apk" "$RUNNER_TEMP/gozo-football.sha256" "$RUNNER_TEMP/football-update.json" --clobber
+            gh release edit "$tag" --latest=false --notes "$notes"
+          else
+            gh release create "$tag" "$RUNNER_TEMP/gozo-football.apk" "$RUNNER_TEMP/gozo-football.sha256" "$RUNNER_TEMP/football-update.json" \
+              --target "$GITHUB_SHA" --latest=false --title "Luqa Football" --notes "$notes"
+          fi
