@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - "addons/gozo-football/**"
+      - ".github/workflows/publish-luqa-football.yml"
 
 concurrency:
   group: publish-luqa-football
@@ -43,7 +44,7 @@ jobs:
           printf '%s' "$LUQA_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$keystore"
           expected=22651e080d08aaf602c40910462d2347f4969c299d8467797560a886c1f32548
           cert=$(keytool -list -v -keystore "$keystore" -storepass android -alias androiddebugkey |
-            sed -n 's/^ *SHA256: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+            sed -n 's/.*SHA256: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')
           test "$cert" = "$expected"
           echo "LUQA_KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
 
