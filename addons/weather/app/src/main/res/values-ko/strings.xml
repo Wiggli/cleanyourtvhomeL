@@ -27,6 +27,7 @@
     <string name="high_low">%1$d° / %2$d°</string>
     <string name="aqi_line">대기질 %1$d · %2$s</string>
     <string name="updated">%1$s 업데이트 · Open-Meteo</string>
+    <string name="updated_stale">마지막 업데이트 %1$s · 새로고침 실패</string>
     <string name="change_city">도시 바꾸기</string>
     <string name="loading">날씨를 불러오는 중…</string>
     <string name="offline">Open-Meteo에 연결할 수 없습니다. TV의 인터넷 연결을 확인하세요. 5분 뒤에 다시 시도합니다.</string>
@@ -34,6 +35,8 @@
     <string name="pick_title">어느 도시인가요?</string>
     <string name="pick_hint">도시 이름. 예: 서울</string>
     <string name="pick_search">검색</string>
+    <string name="searching_city">도시를 검색하는 중…</string>
+    <string name="search_city_unavailable">도시를 검색할 수 없습니다. 다시 시도하세요.</string>
     <string name="pick_none">\"%1$s\"에 해당하는 곳이 없습니다</string>
     <string name="pick_first">날씨를 볼 도시를 고르세요.</string>
 

@@ -49,7 +49,7 @@ public final class MatchdayActivity extends Activity {
     private static final int MUTED = 0xffaebdce;
     private static final int ACCENT = 0xff86d8ff;
     private static final int LIVE = 0xff82e6ad;
-    private static final int SURFACE = 0xb82a3b52;
+    private static final int SURFACE = 0xff1a293b;
     private static final int SELECTED = 0xff284660;
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH);
     private static final DateTimeFormatter DATE_CHIP = DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH);
@@ -67,9 +67,9 @@ public final class MatchdayActivity extends Activity {
     private final Runnable liveTick = new Runnable() {
         @Override public void run() {
             if (pending == 0) {
-                if (page == Page.MATCHES
-                        && date.equals(LocalDate.now()) && hasActiveMatch()) loadDay(true);
-                if (page == Page.DETAILS && active(selectedGame)) loadDetails(selectedGame, true);
+                long now = System.currentTimeMillis();
+                if (page == Page.MATCHES && hasActiveMatch(now)) loadDay(true);
+                if (page == Page.DETAILS && active(selectedGame, now)) loadDetails(selectedGame, true);
             }
             clock.postDelayed(this, 60_000);
         }
@@ -98,7 +98,8 @@ public final class MatchdayActivity extends Activity {
     private int teamFilter;
     private boolean upcoming = true;
     private boolean teamSettings = true;
-    private int generation, pending, failures;
+    private int generation, pending;
+    private final ScoreboardLoadStatus listStatus = new ScoreboardLoadStatus();
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -107,8 +108,8 @@ public final class MatchdayActivity extends Activity {
         date = LocalDate.now();
         LinearLayout root = column();
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xff203850, 0xff101b2b, 0xff101827}));
-        root.setPadding(dp(30), dp(17), dp(30), dp(16));
+                new int[]{0xff182738, 0xff101923, 0xff0f1721}));
+        root.setPadding(dp(44), dp(25), dp(44), dp(24));
         controls = column();
         root.addView(controls);
         LinearLayout body = row();
@@ -184,7 +185,8 @@ public final class MatchdayActivity extends Activity {
         generation++;
         for (Future<?> request : requests) request.cancel(true);
         requests.clear();
-        pending = failures = 0;
+        pending = 0;
+        listStatus.cancelLoad();
     }
 
     private List<String> leagues() {
@@ -212,19 +214,17 @@ public final class MatchdayActivity extends Activity {
         loadDay(false);
     }
 
-    private boolean hasActiveMatch() {
+    private boolean hasActiveMatch(long now) {
         for (List<MatchdayFeed.Game> group : games.values()) {
             for (MatchdayFeed.Game game : group) {
-                if (active(game)) return true;
+                if (active(game, now)) return true;
             }
         }
         return false;
     }
 
-    private static boolean active(MatchdayFeed.Game game) {
-        long now = System.currentTimeMillis();
-        return "in".equals(game.state) || ("pre".equals(game.state)
-                && game.time >= now - 15 * 60_000 && game.time <= now + 2 * 60_000);
+    private static boolean active(MatchdayFeed.Game game, long now) {
+        return LiveRefresh.shouldPoll(game.state, game.time, game.kickoffTbd, now);
     }
 
     private void loadDay(boolean inPlace) {
@@ -232,6 +232,7 @@ public final class MatchdayActivity extends Activity {
         List<String> enabled = leagues();
         pending = enabled.size();
         if (!inPlace) {
+            listStatus.clearList();
             games.clear();
             competitionFilter = null;
             for (String league : enabled) games.put(league, new ArrayList<>());
@@ -251,8 +252,9 @@ public final class MatchdayActivity extends Activity {
                 runOnUiThread(() -> {
                     if (generation != token) return;
                     if (loaded != null) games.put(league, loaded);
-                    else failures++;
+                    else listStatus.requestFailed();
                     if (--pending == 0) {
+                        listStatus.finishList();
                         View focused = getCurrentFocus();
                         Object tag = focused == null ? null : focused.getTag();
                         int position = scroll.getScrollY();
@@ -312,7 +314,7 @@ public final class MatchdayActivity extends Activity {
             }
             button(days, "›", false, () -> moveWeek(7)).setContentDescription("Next week");
             if (today.isBefore(week) || today.isAfter(week.plusDays(6))) {
-                dateButton(days, "Today", false, () -> selectDay(today));
+                button(tabs, "Today", false, () -> selectDay(today));
             }
         } else if (page == Page.FAVOURITES) {
             LinearLayout tabsRow = row();
@@ -423,6 +425,7 @@ public final class MatchdayActivity extends Activity {
                 gameRow(game, favourite);
             }
         }
+        int failures = listStatus.displayedFailures();
         if (!any && total == 0 && failures == 0) {
             note(games.isEmpty() ? "Choose competitions in Settings to see their matches."
                     : "No matches in your selected competitions on this date.");
@@ -452,6 +455,7 @@ public final class MatchdayActivity extends Activity {
 
     private void showSchedule() {
         cancelRequests();
+        listStatus.clearList();
         schedule.clear();
         leagues();
         SharedPreferences prefs = FootballConfig.preferences(this);
@@ -477,11 +481,12 @@ public final class MatchdayActivity extends Activity {
                     List<MatchdayFeed.Game> loaded = result;
                     runOnUiThread(() -> {
                         if (token != generation) return;
-                        if (loaded == null) failures++;
+                        if (loaded == null) listStatus.requestFailed();
                         else for (MatchdayFeed.Game game : loaded) {
                             if (FootballConfig.isCompetitionEnabled(prefs, game.league)) schedule.put(game.id, game);
                         }
                         if (--pending == 0) {
+                            listStatus.finishList();
                             View focused = getCurrentFocus();
                             Object tag = focused == null ? null : focused.getTag();
                             renderSchedule();
@@ -527,7 +532,7 @@ public final class MatchdayActivity extends Activity {
             gameRow(game, true);
         }
         if (ordered.isEmpty()) note(upcoming ? "No upcoming fixtures found." : "No recent results found.");
-        if (failures > 0) {
+        if (listStatus.displayedFailures() > 0) {
             note("Some team schedules are unavailable.");
             contentAction("Try again", this::showSchedule);
         }
@@ -548,8 +553,11 @@ public final class MatchdayActivity extends Activity {
         match.setFocusable(true);
         match.setOnClickListener(view -> openGame(game));
         String statusText = gameStatus(game);
+        boolean hasScore = !"pre".equals(game.state);
+        String scoreDescription = hasScore && !game.homeScore.isEmpty() && !game.awayScore.isEmpty()
+                ? ", score " + game.homeScore + " to " + game.awayScore : "";
         match.setContentDescription(leagueName(game) + ", " + game.home + " vs " + game.away + ", kickoff " + kickoff(game)
-                + (statusText.isEmpty() ? "" : ", " + statusText));
+                + scoreDescription + (statusText.isEmpty() ? "" : ", " + statusText));
         LinearLayout timing = column();
         timing.addView(label(kickoff(game), 19, INK, true));
         if (page == Page.FAVOURITES || (competitionFilter == null && favourite)) {
@@ -561,15 +569,13 @@ public final class MatchdayActivity extends Activity {
         match.addView(timing, new LinearLayout.LayoutParams(dp(155), -2));
         LinearLayout teams = column();
         addWeighted(match, teams);
-        boolean hasScore = !"pre".equals(game.state);
         boolean live = "in".equals(game.state);
         scoreTeam(teams, game.home, game.homeId, hasScore ? game.homeScore : "", live);
         scoreTeam(teams, game.away, game.awayId, hasScore ? game.awayScore : "", live);
         String phase = game.status;
         if (live && phase.isEmpty()) phase = "Live";
         if ("post".equals(game.state) && (phase.isEmpty() || "FT".equals(phase))) phase = "Full time";
-        if (!hasScore && phase.isEmpty()) phase = "Kickoff";
-        TextView status = centred(phase, 15, live ? LIVE : MUTED);
+        TextView status = centred(phase, 16, live ? LIVE : MUTED);
         addFixed(match, status, 98);
         TextView affordance = centred(favourite && page == Page.MATCHES ? "★" : "›", 19, favourite ? ACCENT : MUTED);
         addFixed(match, affordance, 28);
@@ -893,13 +899,21 @@ public final class MatchdayActivity extends Activity {
             runOnUiThread(() -> {
                 if (token != generation) return;
                 pending = 0;
+                if (!FootballConfig.sameTeamSearch(query, teamQuery.getText())) {
+                    searchMessage("Press Search for the edited team name.");
+                    return;
+                }
                 if (loaded == null) {
                     searchMessage("Search is unavailable. Try again.");
                     return;
                 }
                 teamResults = loaded;
                 renderTeamResults();
-                if (!teamResults.isEmpty()) focusResult(teamResults.get(0).espnId);
+                View focused = getCurrentFocus();
+                if (!teamResults.isEmpty() && (focused == teamQuery
+                        || (focused != null && "Search".equals(focused.getTag())))) {
+                    focusResult(teamResults.get(0).espnId);
+                }
             });
         }));
     }
@@ -1174,7 +1188,7 @@ public final class MatchdayActivity extends Activity {
         button.setTag(title);
         button.setFocusable(true);
         button.setPadding(dp(14), dp(6), dp(14), dp(6));
-        button.setMinHeight(dp(34));
+        button.setMinHeight(dp(44));
         button.setBackground(focusSurface(active ? SELECTED : SURFACE));
         button.setOnClickListener(view -> {
             action.run();

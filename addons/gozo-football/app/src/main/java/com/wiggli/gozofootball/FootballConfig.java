@@ -234,4 +234,7 @@ final class FootballConfig {
             this.region = region;
         }
     }
+    static boolean sameTeamSearch(String submitted, CharSequence current) {
+        return submitted.equalsIgnoreCase(current.toString().trim());
+    }
 }

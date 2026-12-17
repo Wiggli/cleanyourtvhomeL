@@ -14,6 +14,7 @@
     <string name="forecast_today_range">Hoog %1$d° · Laag %2$d°</string>
     <string name="aqi_line">Luchtkwaliteit %1$d · %2$s</string>
     <string name="updated">Bijgewerkt %1$s · Open-Meteo</string>
+    <string name="updated_stale">Laatst bijgewerkt om %1$s · Bijwerken mislukt</string>
     <string name="change_city">Andere stad</string>
     <string name="weather_settings">Weerinstellingen</string>
     <string name="settings_done">Klaar</string>
@@ -38,6 +39,8 @@
     <string name="pick_title">Welke stad?</string>
     <string name="pick_hint">Stadsnaam, bv. Brussel</string>
     <string name="pick_search">Zoeken</string>
+    <string name="searching_city">Zoeken naar plaatsen…</string>
+    <string name="search_city_unavailable">Zoeken naar plaatsen is niet beschikbaar. Probeer het opnieuw.</string>
     <string name="pick_none">Geen plaats gevonden voor \"%1$s\"</string>
     <string name="pick_first">Kies een stad om het weer te zien.</string>
 

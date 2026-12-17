@@ -11,6 +11,7 @@
     <string name="high_low">%1$d° / %2$d°</string>
     <string name="aqi_line">Calidad del aire %1$d · %2$s</string>
     <string name="updated">Actualizado %1$s · Open-Meteo</string>
+    <string name="updated_stale">Última actualización: %1$s · No se pudo actualizar</string>
     <string name="change_city">Cambiar ciudad</string>
     <string name="weather_settings">Ajustes del tiempo</string>
     <string name="settings_done">Listo</string>
@@ -36,6 +37,8 @@
     <string name="pick_title">¿Qué ciudad?</string>
     <string name="pick_hint">Nombre de la ciudad, p. ej. Madrid</string>
     <string name="pick_search">Buscar</string>
+    <string name="searching_city">Buscando ciudades…</string>
+    <string name="search_city_unavailable">La búsqueda de ciudades no está disponible. Inténtalo de nuevo.</string>
     <string name="pick_none">No hay ningún lugar llamado \"%1$s\"</string>
     <string name="pick_first">Elige una ciudad para ver su tiempo.</string>
 

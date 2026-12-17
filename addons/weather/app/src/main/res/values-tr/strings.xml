@@ -28,6 +28,7 @@
     <string name="high_low">%1$d° / %2$d°</string>
     <string name="aqi_line">Hava kalitesi %1$d · %2$s</string>
     <string name="updated">Güncelleme %1$s · Open-Meteo</string>
+    <string name="updated_stale">Son güncelleme: %1$s · Yenileme başarısız</string>
     <string name="change_city">Şehri değiştir</string>
     <string name="loading">Hava durumu yükleniyor…</string>
     <string name="offline">Open-Meteo ulaşılabilir değil. TV\'nizin internet bağlantısını kontrol edin; 5 dakika içinde tekrar dener.</string>
@@ -35,6 +36,8 @@
     <string name="pick_title">Hangi şehir?</string>
     <string name="pick_hint">Şehir adı, örn. Ödemiş</string>
     <string name="pick_search">Ara</string>
+    <string name="searching_city">Şehirler aranıyor…</string>
+    <string name="search_city_unavailable">Şehir arama kullanılamıyor. Tekrar deneyin.</string>
     <string name="pick_none">\"%1$s\" adında bir yer yok</string>
     <string name="pick_first">Hava durumunu görmek için bir şehir seçin.</string>
 

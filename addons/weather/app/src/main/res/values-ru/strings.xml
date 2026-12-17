@@ -11,6 +11,7 @@
     <string name="high_low">%1$d° / %2$d°</string>
     <string name="aqi_line">Качество воздуха %1$d · %2$s</string>
     <string name="updated">Обновлено %1$s · Open-Meteo</string>
+    <string name="updated_stale">Последнее обновление: %1$s · Не удалось обновить</string>
     <string name="change_city">Сменить город</string>
     <string name="weather_settings">Настройки погоды</string>
     <string name="settings_done">Готово</string>
@@ -37,6 +38,8 @@
     <string name="pick_title">Какой город?</string>
     <string name="pick_hint">Название города, например Улан-Батор</string>
     <string name="pick_search">Найти</string>
+    <string name="searching_city">Поиск городов…</string>
+    <string name="search_city_unavailable">Поиск городов недоступен. Попробуйте ещё раз.</string>
     <string name="pick_none">Место с названием \"%1$s\" не найдено</string>
     <string name="pick_first">Выберите город, чтобы увидеть погоду.</string>
 

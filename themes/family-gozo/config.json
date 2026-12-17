@@ -30,5 +30,5 @@
   "wallpaper_order": "sequential",
   "wallpaper_dim": 20,
   "clock_wallpaper_dim": 25,
-  "wallpaper_captions": true
+  "wallpaper_captions": false
 }

@@ -114,6 +114,11 @@ final class Forecast {
         return out;
     }
 
+    /** Regular tiles use 200 dp plus 16 dp of end spacing each. */
+    static boolean compactCards(int count, int screenWidthDp, int paddingPx, float density) {
+        return count > MIN_DAYS || (screenWidthDp > 0 && count * 216f + paddingPx / density > screenWidthDp);
+    }
+
     /** Days after today to show: the option, kept between {@link #MIN_DAYS} and {@link #MAX_DAYS}. */
     static int forecastDays(int wanted) {
         return Math.max(MIN_DAYS, Math.min(MAX_DAYS, wanted));

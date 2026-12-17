@@ -1,6 +1,7 @@
 package com.wiggli.gozofootball;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -37,5 +38,10 @@ public final class FootballConfigTest {
     public void espnKickoffsWorkWithOrWithoutSeconds() {
         assertEquals(1793450400000L, FootballConfig.parseKickoffMillis("2026-10-31T12:40Z"));
         assertEquals(1793450400000L, FootballConfig.parseKickoffMillis("2026-10-31T12:40:00Z"));
+    }
+    @Test
+    public void lateTeamSearchResultsCannotReplaceAnEditedQuery() {
+        assertTrue(FootballConfig.sameTeamSearch("AC Milan", "  ac milan "));
+        assertFalse(FootballConfig.sameTeamSearch("AC Milan", "Inter Milan"));
     }
 }

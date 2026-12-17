@@ -3,6 +3,8 @@ package io.github.sumyabazar1.weather;
 import static org.junit.Assert.assertEquals;
 
 import org.junit.Test;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 /** The tables that turn Open-Meteo's numbers into words and colours. */
 public class ForecastTest {
@@ -78,5 +80,11 @@ public class ForecastTest {
         assertEquals(0, Forecast.mph(0));
         assertEquals(10, Forecast.mph(16));
         assertEquals(62, Forecast.mph(100));
+    }
+    @Test
+    public void compactForecastFitsNarrowTvWithoutChangingTheDayCount() {
+        assertTrue(Forecast.compactCards(3, 720, 192, 1.5f));
+        assertFalse(Forecast.compactCards(3, 960, 192, 1.5f));
+        assertTrue(Forecast.compactCards(7, 960, 192, 1.5f));
     }
 }

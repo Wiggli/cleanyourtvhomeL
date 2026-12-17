@@ -8,6 +8,7 @@
     <string name="wind_mph">Wind %1$d mph</string>
     <string name="aqi_line">Luftqualität %1$d · %2$s</string>
     <string name="updated">Aktualisiert %1$s · Open-Meteo</string>
+    <string name="updated_stale">Zuletzt aktualisiert um %1$s · Aktualisierung fehlgeschlagen</string>
     <string name="change_city">Stadt ändern</string>
     <string name="weather_settings">Wetter-Einstellungen</string>
     <string name="settings_done">Fertig</string>
@@ -29,6 +30,8 @@
     <string name="pick_title">Welche Stadt?</string>
     <string name="pick_hint">Name der Stadt, z. B. Hamburg</string>
     <string name="pick_search">Suchen</string>
+    <string name="searching_city">Orte werden gesucht…</string>
+    <string name="search_city_unavailable">Die Ortssuche ist nicht verfügbar. Erneut versuchen.</string>
     <string name="pick_none">Kein Ort namens \"%1$s\"</string>
     <string name="pick_first">Wähle eine Stadt, um ihr Wetter zu sehen.</string>
 

@@ -16,4 +16,6 @@ Home, the Gozo theme, football results and settings, updater checks, signing che
 
 The optional [Stremio content rows PR #4](https://github.com/Wiggli/cleanyourtvhomeL/pull/4) is intentionally excluded and remains unmerged.
 
-The [Weather and Football source patch](patches/luqa-weather-football.patch) is carried forward with this profile by the shared upstream sync. It is not part of the installed launcher update. Validate it on the current fork base and build the two add-ons in their own worktree; check the installed signing identities before any device update. The overlay also turns off wallpaper captions in the Gozo theme without changing the wallpapers or widgets.
+The Luqa Weather and Gozo Football customisations are built directly from the add-on source on `main`. The [earlier source patch](patches/luqa-weather-football.patch) is historical; do not apply it over the current source. The Gozo theme turns off wallpaper captions without changing the wallpapers or widgets.
+
+The signed Luqa release includes both add-ons. The launcher updater installs only the launcher; updating Weather and Football on the physical box is a separate in-place installation of the signed packages. Verify the installed signing identities before updating and preserve existing settings.

@@ -16,7 +16,6 @@ import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.time.format.TextStyle;
 import java.util.ArrayList;
@@ -42,12 +41,14 @@ public final class WeatherActivity extends Activity {
     private View root;
     private View content;
     private TextView message;
+    private TextView citySearchStatus;
     private boolean shown;
     private boolean resumed;
     private int requestId;
-    private int searchId; // City searches are independent of forecast refreshes.
+    private final CitySearch citySearch = new CitySearch();
     private Forecast.Report lastReport;
     private Date updatedAt;
+    private boolean refreshFailed;
     /** Saved choices, falling back to options.xml until the owner changes them. */
     private int forecastDays;
     private boolean showHumidity;
@@ -88,7 +89,8 @@ public final class WeatherActivity extends Activity {
         super.onPause();
         resumed = false;
         requestId++;
-        searchId++;
+        citySearch.cancel();
+        if (citySearchStatus != null) citySearchStatus.setVisibility(View.GONE);
         main.removeCallbacks(tick);   // nothing runs while the page is not on screen
     }
 
@@ -115,12 +117,16 @@ public final class WeatherActivity extends Activity {
             Forecast.Report result = report;
             main.post(() -> {
                 if (isDestroyed() || !resumed || request != requestId) return;
+                refreshFailed = result == null;
                 if (result != null) {
                     lastReport = result;
                     updatedAt = new Date();
                     show(result);
+                } else if (shown) {
+                    showUpdateStatus();
+                } else {
+                    message.setText(R.string.offline);
                 }
-                else if (!shown) message.setText(R.string.offline);
                 main.postDelayed(tick, result != null ? Forecast.REFRESH_MS : Forecast.RETRY_MS);
             });
         });
@@ -172,7 +178,10 @@ public final class WeatherActivity extends Activity {
         LayoutInflater inflater = getLayoutInflater();
         // More than three days: the cards share the row, with short day names, so a week fits on screen.
         int count = Math.min(forecastDays, r.days.size());
-        boolean compact = count > Forecast.MIN_DAYS;
+        boolean compact = Forecast.compactCards(count,
+                getResources().getConfiguration().screenWidthDp,
+                ((View) days.getParent()).getPaddingStart() + ((View) days.getParent()).getPaddingEnd(),
+                getResources().getDisplayMetrics().density);
         days.getLayoutParams().width = compact ? LinearLayout.LayoutParams.MATCH_PARENT
                 : LinearLayout.LayoutParams.WRAP_CONTENT;
         for (int i = 0; i < count; i++) {
@@ -191,11 +200,11 @@ public final class WeatherActivity extends Activity {
                 int pad = Math.round(14 * getResources().getDisplayMetrics().density);
                 card.setPadding(pad, pad, pad, pad);
                 TextView sky = card.findViewById(R.id.daySky);
-                sky.setTextSize(15);
+                sky.setTextSize(16);
                 sky.setSingleLine(false);   // "Partly cloudy" on two lines rather than cut; every card two lines tall
                 sky.setLines(2);
-                high.setTextSize(18);
-                low.setTextSize(17);
+                high.setTextSize(19);
+                low.setTextSize(18);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
                 lp.setMarginEnd(i < count - 1 ? Math.round(12 * getResources().getDisplayMetrics().density) : 0);
                 card.setLayoutParams(lp);
@@ -203,10 +212,18 @@ public final class WeatherActivity extends Activity {
             days.addView(card);
         }
 
-        ((TextView) findViewById(R.id.updated))
-                .setText(getString(R.string.updated, DateFormat.getTimeFormat(this).format(updatedAt)));
+        showUpdateStatus();
         message.setVisibility(View.GONE);
         content.setVisibility(View.VISIBLE);
+    }
+
+    private void showUpdateStatus() {
+        TextView status = findViewById(R.id.updated);
+        status.setVisibility(updatedAt == null ? View.GONE : View.VISIBLE);
+        if (updatedAt != null) {
+            status.setText(getString(refreshFailed ? R.string.updated_stale : R.string.updated,
+                    DateFormat.getTimeFormat(this).format(updatedAt)));
+        }
     }
 
     private void readOptions() {
@@ -298,62 +315,92 @@ public final class WeatherActivity extends Activity {
 
     /** Type a city, pick it from the matches, keep it. Back leaves the current place as it was. */
     private void pickCity() {
-        searchId++;
+        pickCity("");
+    }
+
+    private void pickCity(String draft) {
         EditText name = new EditText(this);
         name.setSingleLine(true);
         name.setHint(R.string.pick_hint);
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         name.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        name.setText(draft);
+        name.setSelection(name.length());
         int pad = Math.round(24 * getResources().getDisplayMetrics().density);
         LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(pad, pad / 2, pad, 0);
         box.addView(name, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView status = new TextView(this);
+        status.setTextSize(17);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        status.setVisibility(View.GONE);
+        box.addView(status);
         AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(R.string.pick_title)
                 .setView(box)
-                .setPositiveButton(R.string.pick_search, (d, w) -> search(name.getText().toString()))
+                .setPositiveButton(R.string.pick_search, null)
                 .create();
-        name.setOnEditorActionListener((v, action, event) -> {
-            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
-            dialog.dismiss();
-            search(name.getText().toString());
+        Runnable submit = () -> searchCity(dialog, name, status);
+        name.setOnEditorActionListener((view, action, event) -> {
+            boolean enter = event != null && event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER
+                    && event.getAction() == android.view.KeyEvent.ACTION_DOWN;
+            if (action != EditorInfo.IME_ACTION_SEARCH && !enter) return false;
+            submit.run();
             return true;
         });
+        citySearchStatus = status;
+        dialog.setOnDismissListener(ignored -> {
+            if (citySearchStatus == status) {
+                citySearch.cancel();
+                citySearchStatus = null;
+            }
+        });
         dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> submit.run());
         name.requestFocus();
     }
 
-    private void search(String typed) {
-        if (!resumed) return;
-        int search = ++searchId;
-        if (typed.trim().isEmpty()) {
-            pickCity();
+    private void searchCity(AlertDialog dialog, EditText name, TextView status) {
+        if (!resumed || !dialog.isShowing()) return;
+        String query = name.getText().toString().trim();
+        status.setVisibility(View.VISIBLE);
+        if (query.isEmpty()) {
+            citySearch.cancel();
+            status.setText(R.string.pick_first);
+            name.requestFocus();
             return;
         }
+        int attempt = citySearch.start(query);
+        if (attempt == CitySearch.DUPLICATE) return;
+        status.setText(R.string.searching_city);
         io.execute(() -> {
             List<Forecast.Place> found;
             try {
-                found = Forecast.search(typed);
+                found = Forecast.search(query);
             } catch (Exception e) {
                 found = null;
             }
             List<Forecast.Place> places = found;
             main.post(() -> {
-                if (isDestroyed() || !resumed || search != searchId) return;
-                if (places == null) {
-                    Toast.makeText(this, R.string.offline, Toast.LENGTH_LONG).show();
+                if (isDestroyed() || !resumed || !dialog.isShowing() || !citySearch.complete(attempt)) return;
+                if (!query.equals(name.getText().toString().trim())) {
+                    status.setVisibility(View.GONE);
+                } else if (places == null) {
+                    status.setText(R.string.search_city_unavailable);
                 } else if (places.isEmpty()) {
-                    Toast.makeText(this, getString(R.string.pick_none, typed.trim()), Toast.LENGTH_LONG).show();
-                    pickCity();
+                    status.setText(getString(R.string.pick_none, query));
+                    name.requestFocus();
                 } else {
-                    choose(places);
+                    dialog.dismiss();
+                    choose(places, query);
                 }
             });
         });
     }
 
-    private void choose(List<Forecast.Place> places) {
+    private void choose(List<Forecast.Place> places, String query) {
         CharSequence[] rows = new CharSequence[places.size()];
         for (int i = 0; i < rows.length; i++) {
             Forecast.Place p = places.get(i);
@@ -369,12 +416,17 @@ public final class WeatherActivity extends Activity {
                             .putLong("lon", Double.doubleToRawLongBits(p.longitude))
                             .apply();
                     lastReport = null;
+                    updatedAt = null;
+                    refreshFailed = false;
+                    showUpdateStatus();
                     shown = false;
                     content.setVisibility(View.INVISIBLE);
                     message.setVisibility(View.VISIBLE);
                     message.setText(R.string.loading);
                     refresh();
                 })
+                .setNegativeButton(R.string.change_city, (dialog, which) -> pickCity(query))
+                .setOnCancelListener(dialog -> pickCity(query))
                 .show();
     }
 }
