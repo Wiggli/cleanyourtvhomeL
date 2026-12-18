@@ -67,7 +67,6 @@
     <string name="sky_showers">Buien</string>
     <string name="sky_snow_showers">Sneeuwbuien</string>
     <string name="sky_thunderstorm">Onweer</string>
-    <string name="next_hours">Komende uren</string>
     <string name="daily_outlook">Dag</string>
     <string name="no_hours">Geen uurgegevens beschikbaar</string>
     <string name="precipitation_mm">%1$.1f mm</string>
@@ -78,4 +77,19 @@
     <string name="past">Voorbij</string>
     <string name="dry">Komende 6 uur droog</string>
     <string name="wet_at">%1$s rond %2$s</string>
+    <string name="daylight">Daglicht</string>
+    <string name="sunrise">Zon op</string>
+    <string name="sunset">Zon onder</string>
+    <string name="total_precip">Totale neerslag</string>
+    <string name="peak_wind">Hoogste windsnelheid</string>
+    <string name="time_column">Tijd</string>
+    <string name="conditions_column">Weer</string>
+    <string name="temp_column">Temp.</string>
+    <string name="feels_column">Gevoel</string>
+    <string name="chance_column">Regenkans</string>
+    <string name="precip_column">Neerslag</string>
+    <string name="wind_column">Wind</string>
+    <string name="humidity_column">Vocht</string>
+    <string name="day_controls">↑ ↓  Uren      ‹ ›  Dag wijzigen      Terug naar de week</string>
+    <string name="day_hint">Kies een dag en druk op OK voor de uurverwachting</string>
 </resources>

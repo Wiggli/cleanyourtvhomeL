@@ -82,17 +82,17 @@ public class ForecastTest {
         assertEquals(62, Forecast.mph(100));
     }
     @Test
-    public void hourlyPreviewCrossesMidnightAndUsesLocalDayForSelection() {
+    public void hourlyDetailIncludesEveryHourOfOnlyTheSelectedCityDay() {
         java.time.LocalDateTime start = java.time.LocalDateTime.parse("2026-12-17T23:00");
         java.util.List<Forecast.Hour> hours = new java.util.ArrayList<>();
         for (int i = 0; i < 50; i++) hours.add(new Forecast.Hour(start.plusHours(i), 12, 0, 1, true));
-        assertEquals(start.plusHours(5), Forecast.outlook(hours, null).get(5).time);
         java.time.LocalDate day = start.toLocalDate().plusDays(1);
-        java.util.List<Forecast.Hour> preview = Forecast.outlook(hours, day);
-        assertEquals(6, preview.size());
-        assertEquals(day.atTime(6, 0), preview.get(0).time);
-        assertEquals(day.atTime(21, 0), preview.get(5).time);
-        assertTrue(Forecast.outlook(hours, day.plusDays(5)).isEmpty());
+        java.util.List<Forecast.Hour> points = Forecast.onDate(hours, day);
+        assertEquals(24, points.size());
+        assertEquals(day.atStartOfDay(), points.get(0).time);
+        assertEquals(day.atTime(23, 0), points.get(23).time);
+        assertEquals(1, Forecast.onDate(hours, start.toLocalDate()).size());
+        assertTrue(Forecast.onDate(hours, day.plusDays(5)).isEmpty());
     }
 
     @Test
@@ -112,5 +112,18 @@ public class ForecastTest {
         assertEquals(evening, Forecast.at(readings, date, 21));
         assertEquals(null, Forecast.at(readings, date, 9));
         assertEquals(null, Forecast.at(readings, date.plusDays(1), 21));
+    }
+
+    @Test
+    public void todayStartsAtFirstAvailableHourAndOtherDaysOpenAtMorning() {
+        java.time.LocalDate date = java.time.LocalDate.parse("2026-12-18");
+        java.util.List<Forecast.Hour> points = new java.util.ArrayList<>();
+        for (int h : new int[]{3, 8, 10, 11}) {
+            points.add(new Forecast.Hour(date.atTime(h, 0), 16, 0, 1, true));
+        }
+        assertEquals(0, Forecast.initialHourIndex(points, true));
+        assertEquals(2, Forecast.initialHourIndex(points, false));
+        assertTrue(Double.isNaN(points.get(0).chance));
+        assertTrue(Double.isNaN(points.get(0).humidity));
     }
 }

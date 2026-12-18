@@ -12,7 +12,6 @@ import android.text.format.DateFormat;
 import android.view.Gravity;
 import android.widget.ImageView;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.ArrayAdapter;
@@ -198,7 +197,6 @@ public final class WeatherActivity extends Activity {
         Object selected = prior == null ? null : prior.getTag();
         days.removeAllViews();
         int count = Math.min(forecastDays, r.days.size());
-        showHours(r, null);
         for (LocalDate date : r.days.subList(0, count)) {
             boolean today = date.equals(r.now.toLocalDate());
             LinearLayout row = (LinearLayout) getLayoutInflater().inflate(R.layout.item_day, days, false);
@@ -208,45 +206,13 @@ public final class WeatherActivity extends Activity {
             dayName.setText(name);
             if (today) dayName.setTextColor(0xff87e8ff);
             TextView dayDate = row.findViewById(R.id.dayDate);
-            dayDate.setText(today ? getString(R.string.today) : date.format(DateTimeFormatter.ofPattern("d MMM")));
+            dayDate.setText(today ? getString(R.string.today) : date.format(java.time.format.DateTimeFormatter.ofPattern("d MMM")));
             StringBuilder description = new StringBuilder(name).append(", ").append(dayDate.getText());
             for (int time : TIMES) addPeriod(row, r, date, time, description);
             row.setContentDescription(description);
-            row.setOnFocusChangeListener((v, focused) -> {
-                v.setBackgroundColor(focused ? 0xff225b86 : 0);
-                if (lastReport == r && (focused || !days.hasFocus())) showHours(r, focused ? date : null);
-            });
-            row.setOnClickListener(v -> {
-                LinearLayout list = new LinearLayout(this);
-                list.setPadding(dp(18), dp(12), dp(18), dp(20));
-                list.setOrientation(LinearLayout.VERTICAL);
-                List<Forecast.Hour> points = Forecast.outlook(r.hours, date);
-                if (points.isEmpty()) reading(list, getString(R.string.no_hours), 15, 0xffc5e4ff);
-                for (Forecast.Hour point : points) {
-                    LinearLayout detail = new LinearLayout(this);
-                    detail.setGravity(Gravity.CENTER_VERTICAL);
-                    detail.setBaselineAligned(false);
-                    detail.addView(detailText(point.time.toLocalTime().toString()), dp(66), -2);
-                    ImageView icon = new ImageView(this);
-                    icon.setImageDrawable(new WeatherSymbol(point.code, point.day));
-                    detail.addView(icon, dp(36), dp(36));
-                    TextView condition = detailText(getString(Forecast.sky(point.code, point.day)));
-                    condition.setPadding(dp(10), 0, 0, 0);
-                    detail.addView(condition, new LinearLayout.LayoutParams(0, -2, 1));
-                    TextView degrees = detailText(Forecast.degrees(point.temp, fahrenheit) + "°");
-                    degrees.setGravity(Gravity.END);
-                    detail.addView(degrees, dp(48), -2);
-                    TextView rain = detailText(point.precipitation >= .1
-                            ? getString(R.string.precipitation_mm, point.precipitation) : "");
-                    rain.setTextColor(0xff9adfff);
-                    rain.setGravity(Gravity.END);
-                    detail.addView(rain, dp(85), -2);
-                    list.addView(detail, -1, -2);
-                }
-                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                        .setTitle(date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")))
-                        .setView(list).setPositiveButton(android.R.string.ok, null).show();
-            });
+            row.setOnFocusChangeListener((v, focused) -> v.setBackgroundColor(focused ? 0xff225b86 : 0));
+            row.setOnClickListener(v -> new DayForecastDialog(this, r, date,
+                    place.getString("name", ""), fahrenheit).show());
             days.addView(row);
             if (date.equals(selected)) row.requestFocus();
         }
@@ -254,15 +220,6 @@ public final class WeatherActivity extends Activity {
         showUpdateStatus();
         message.setVisibility(View.GONE);
         content.setVisibility(View.VISIBLE);
-    }
-
-    private TextView detailText(String value) {
-        TextView text = new TextView(this);
-        text.setText(value);
-        text.setTextColor(0xffffffff);
-        text.setFontFeatureSettings("tnum");
-        text.setTextSize(17);
-        return text;
     }
 
     private int dp(int size) {
@@ -297,40 +254,9 @@ public final class WeatherActivity extends Activity {
         description.append(getString(Forecast.sky(point.code, point.day))).append(" ").append(degrees.getText());
     }
 
-    private void showHours(Forecast.Report report, LocalDate date) {
-        TextView title = findViewById(R.id.outlook);
-        title.setText(date == null ? getString(R.string.next_hours)
-                : date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")));
-        fillHours(findViewById(R.id.hours), Forecast.outlook(report.hours, date));
-    }
-
-    private void fillHours(LinearLayout list, List<Forecast.Hour> hours) {
-        list.removeAllViews();
-        if (hours.isEmpty()) {
-            reading(list, getString(R.string.no_hours), 15, 0xffc5e4ff);
-            return;
-        }
-        list.setBaselineAligned(false);
-        list.setGravity(Gravity.TOP);
-        for (Forecast.Hour hour : hours) {
-            LinearLayout cell = new LinearLayout(this);
-            cell.setOrientation(LinearLayout.VERTICAL);
-            cell.setMinimumWidth(dp(68));
-            cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            reading(cell, hour.time.toLocalTime().toString(), 14, 0xffcee6fc);
-            ImageView icon = new ImageView(this);
-            icon.setImageDrawable(new WeatherSymbol(hour.code, hour.day));
-            icon.setContentDescription(getString(Forecast.sky(hour.code, hour.day)));
-            cell.addView(icon, new LinearLayout.LayoutParams(-1, dp(36)));
-            reading(cell, Forecast.degrees(hour.temp, fahrenheit) + "°", 19, 0xffffffff);
-            reading(cell, hour.precipitation >= 0.1
-                    ? getString(R.string.precipitation_mm, hour.precipitation) : "", 13, 0xff8cddff);
-            list.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-    }
-
     private void reading(LinearLayout parent, String value, int size, int colour) {
-        TextView text = detailText(value);
+        TextView text = new TextView(this);
+        text.setText(value);
         text.setGravity(Gravity.CENTER);
         text.setTextColor(colour);
         text.setTextSize(size);

@@ -68,7 +68,6 @@
     <string name="sky_showers">Chubascos</string>
     <string name="sky_snow_showers">Chubascos de nieve</string>
     <string name="sky_thunderstorm">Tormenta</string>
-    <string name="next_hours">Próximas horas</string>
     <string name="daily_outlook">Día</string>
     <string name="no_hours">Datos horarios no disponibles</string>
     <string name="precipitation_mm">%1$.1f mm</string>
@@ -79,4 +78,19 @@
     <string name="past">Pasado</string>
     <string name="dry">Sin lluvia en las próximas 6 horas</string>
     <string name="wet_at">%1$s hacia las %2$s</string>
+    <string name="daylight">Luz del día</string>
+    <string name="sunrise">Amanecer</string>
+    <string name="sunset">Ocaso</string>
+    <string name="total_precip">Precipitación total</string>
+    <string name="peak_wind">Viento máximo</string>
+    <string name="time_column">Hora</string>
+    <string name="conditions_column">Tiempo</string>
+    <string name="temp_column">Temp.</string>
+    <string name="feels_column">Sensación</string>
+    <string name="chance_column">Prob. lluvia</string>
+    <string name="precip_column">Cantidad</string>
+    <string name="wind_column">Viento</string>
+    <string name="humidity_column">Humedad</string>
+    <string name="day_controls">↑ ↓  Horas      ‹ ›  Cambiar día      Volver a la semana</string>
+    <string name="day_hint">Elige un día y pulsa OK para ver las horas</string>
 </resources>

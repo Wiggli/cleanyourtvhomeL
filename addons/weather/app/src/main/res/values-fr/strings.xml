@@ -50,7 +50,6 @@
     <string name="sky_showers">Averses</string>
     <string name="sky_snow_showers">Averses de neige</string>
     <string name="sky_thunderstorm">Orage</string>
-    <string name="next_hours">Prochaines heures</string>
     <string name="daily_outlook">Jour</string>
     <string name="no_hours">Données horaires indisponibles</string>
     <string name="precipitation_mm">%1$.1f mm</string>
@@ -61,4 +60,19 @@
     <string name="past">Passé</string>
     <string name="dry">Temps sec pendant 6 heures</string>
     <string name="wet_at">%1$s vers %2$s</string>
+    <string name="daylight">Durée du jour</string>
+    <string name="sunrise">Lever</string>
+    <string name="sunset">Coucher</string>
+    <string name="total_precip">Précipitations totales</string>
+    <string name="peak_wind">Vent maximal</string>
+    <string name="time_column">Heure</string>
+    <string name="conditions_column">Conditions</string>
+    <string name="temp_column">Temp.</string>
+    <string name="feels_column">Ressenti</string>
+    <string name="chance_column">Risque de pluie</string>
+    <string name="precip_column">Quantité</string>
+    <string name="wind_column">Vent</string>
+    <string name="humidity_column">Humidité</string>
+    <string name="day_controls">↑ ↓  Heures      ‹ ›  Changer de jour      Retour à la semaine</string>
+    <string name="day_hint">Choisissez un jour et appuyez sur OK pour les prévisions horaires</string>
 </resources>

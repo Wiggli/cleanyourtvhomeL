@@ -68,7 +68,6 @@
     <string name="sky_showers">Rovesci</string>
     <string name="sky_snow_showers">Rovesci di neve</string>
     <string name="sky_thunderstorm">Temporale</string>
-    <string name="next_hours">Prossime ore</string>
     <string name="daily_outlook">Giorno</string>
     <string name="no_hours">Dati orari non disponibili</string>
     <string name="precipitation_mm">%1$.1f mm</string>
@@ -79,4 +78,19 @@
     <string name="past">Passato</string>
     <string name="dry">Asciutto nelle prossime 6 ore</string>
     <string name="wet_at">%1$s verso le %2$s</string>
+    <string name="daylight">Ore di luce</string>
+    <string name="sunrise">Alba</string>
+    <string name="sunset">Tramonto</string>
+    <string name="total_precip">Precipitazioni totali</string>
+    <string name="peak_wind">Vento massimo</string>
+    <string name="time_column">Ora</string>
+    <string name="conditions_column">Condizioni</string>
+    <string name="temp_column">Temp.</string>
+    <string name="feels_column">Percepita</string>
+    <string name="chance_column">Prob. pioggia</string>
+    <string name="precip_column">Quantità</string>
+    <string name="wind_column">Vento</string>
+    <string name="humidity_column">Umidità</string>
+    <string name="day_controls">↑ ↓  Ore      ‹ ›  Cambia giorno      Torna alla settimana</string>
+    <string name="day_hint">Scegli un giorno e premi OK per le previsioni orarie</string>
 </resources>

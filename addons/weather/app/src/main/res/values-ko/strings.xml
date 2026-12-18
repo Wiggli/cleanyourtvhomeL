@@ -66,7 +66,6 @@
     <string name="sky_showers">소나기</string>
     <string name="sky_snow_showers">소낙눈</string>
     <string name="sky_thunderstorm">뇌우</string>
-    <string name="next_hours">시간별 예보</string>
     <string name="daily_outlook">요일</string>
     <string name="no_hours">시간별 데이터 없음</string>
     <string name="precipitation_mm">%1$.1f mm</string>
@@ -77,4 +76,19 @@
     <string name="past">지난 시간</string>
     <string name="dry">앞으로 6시간 동안 강수 없음</string>
     <string name="wet_at">%2$s경 %1$s</string>
+    <string name="daylight">낮 길이</string>
+    <string name="sunrise">일출</string>
+    <string name="sunset">일몰</string>
+    <string name="total_precip">총 강수량</string>
+    <string name="peak_wind">최대 풍속</string>
+    <string name="time_column">시간</string>
+    <string name="conditions_column">날씨</string>
+    <string name="temp_column">기온</string>
+    <string name="feels_column">체감</string>
+    <string name="chance_column">강수 확률</string>
+    <string name="precip_column">강수량</string>
+    <string name="wind_column">바람</string>
+    <string name="humidity_column">습도</string>
+    <string name="day_controls">↑ ↓  시간      ‹ ›  날짜 변경      뒤로  주간 예보</string>
+    <string name="day_hint">날짜를 선택하고 OK를 눌러 시간별 예보를 확인하세요</string>
 </resources>

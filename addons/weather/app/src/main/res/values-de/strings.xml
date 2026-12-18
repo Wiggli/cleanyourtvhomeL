@@ -62,7 +62,6 @@
     <string name="sky_showers">Schauer</string>
     <string name="sky_snow_showers">Schneeschauer</string>
     <string name="sky_thunderstorm">Gewitter</string>
-    <string name="next_hours">Nächste Stunden</string>
     <string name="daily_outlook">Tag</string>
     <string name="no_hours">Keine stündlichen Daten</string>
     <string name="precipitation_mm">%1$.1f mm</string>
@@ -73,4 +72,19 @@
     <string name="past">Vorbei</string>
     <string name="dry">Die nächsten 6 Stunden trocken</string>
     <string name="wet_at">%1$s gegen %2$s</string>
+    <string name="daylight">Tageslicht</string>
+    <string name="sunrise">Aufgang</string>
+    <string name="sunset">Untergang</string>
+    <string name="total_precip">Niederschlag gesamt</string>
+    <string name="peak_wind">Stärkster Wind</string>
+    <string name="time_column">Uhrzeit</string>
+    <string name="conditions_column">Wetter</string>
+    <string name="temp_column">Temp.</string>
+    <string name="feels_column">Gefühlt</string>
+    <string name="chance_column">Regenrisiko</string>
+    <string name="precip_column">Menge</string>
+    <string name="wind_column">Wind</string>
+    <string name="humidity_column">Feuchte</string>
+    <string name="day_controls">↑ ↓  Stunden      ‹ ›  Tag wechseln      Zurück zur Woche</string>
+    <string name="day_hint">Tag wählen und OK für Stundenwerte drücken</string>
 </resources>

@@ -67,7 +67,6 @@
     <string name="sky_showers">Showers</string>
     <string name="sky_snow_showers">Snow showers</string>
     <string name="sky_thunderstorm">Thunderstorm</string>
-    <string name="next_hours">Next hours</string>
     <string name="daily_outlook">Day</string>
     <string name="no_hours">Hourly data unavailable</string>
     <string name="precipitation_mm">%1$.1f mm</string>
@@ -78,4 +77,19 @@
     <string name="past">Past</string>
     <string name="dry">Dry for the next 6 hours</string>
     <string name="wet_at">%1$s around %2$s</string>
+    <string name="daylight">Daylight</string>
+    <string name="sunrise">Sunrise</string>
+    <string name="sunset">Sunset</string>
+    <string name="total_precip">Total precipitation</string>
+    <string name="peak_wind">Strongest wind</string>
+    <string name="time_column">Time</string>
+    <string name="conditions_column">Conditions</string>
+    <string name="temp_column">Temp.</string>
+    <string name="feels_column">Feels like</string>
+    <string name="chance_column">Rain chance</string>
+    <string name="precip_column">Amount</string>
+    <string name="wind_column">Wind</string>
+    <string name="humidity_column">Humidity</string>
+    <string name="day_controls">↑ ↓  Browse hours      ‹ ›  Change day      Back  Return to week</string>
+    <string name="day_hint">Select a day and press OK for hourly weather</string>
 </resources>

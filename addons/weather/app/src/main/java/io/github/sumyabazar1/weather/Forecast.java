@@ -62,9 +62,10 @@ final class Forecast {
         final int humidity;
         final int windKmh;
         final List<Hour> hours;
+        final java.util.Map<LocalDate, Day> daily;
 
         Report(double tempC, double feelsC, int code, boolean day, java.time.LocalDateTime now,
-               int count, int aqi, int humidity, int windKmh, List<Hour> hours) {
+               int count, int aqi, int humidity, int windKmh, List<Hour> hours, java.util.Map<LocalDate, Day> daily) {
             this.tempC = tempC;
             this.feelsC = feelsC;
             this.code = code;
@@ -75,6 +76,7 @@ final class Forecast {
             this.humidity = humidity;
             this.windKmh = windKmh;
             this.hours = hours;
+            this.daily = daily;
         }
     }
 
@@ -107,13 +109,65 @@ final class Forecast {
         return out;
     }
 
+    static final class Day {
+        final String sunrise, sunset;
+        final double daylightSeconds, precipitation, peakWind;
+
+        Day(JSONObject daily, int index) {
+            sunrise = clock(daily.optJSONArray("sunrise"), index);
+            sunset = clock(daily.optJSONArray("sunset"), index);
+            daylightSeconds = number(daily, "daylight_duration", index);
+            precipitation = number(daily, "precipitation_sum", index);
+            peakWind = number(daily, "wind_speed_10m_max", index);
+        }
+
+        private static String clock(JSONArray times, int index) {
+            if (times == null || times.isNull(index)) return null;
+            try {
+                return java.time.LocalDateTime.parse(times.optString(index)).toLocalTime().toString();
+            } catch (java.time.DateTimeException ignored) {
+                return null;
+            }
+        }
+    }
+
+    private static double number(JSONObject data, String key, int index) {
+        JSONArray values = data.optJSONArray(key);
+        return values == null ? Double.NaN : values.optDouble(index);
+    }
+
+    private static java.util.Map<LocalDate, Day> daily(JSONObject reply) {
+        java.util.Map<LocalDate, Day> days = new java.util.HashMap<>();
+        JSONObject data = reply.optJSONObject("daily");
+        JSONArray dates = data == null ? null : data.optJSONArray("time");
+        if (dates != null) {
+            for (int i = 0; i < dates.length(); i++) {
+                try {
+                    days.put(LocalDate.parse(dates.optString(i)), new Day(data, i));
+                } catch (java.time.DateTimeException ignored) {
+                    // Ignore a malformed date without shifting subsequent days.
+                }
+            }
+        }
+        return days;
+    }
+
     static final class Hour {
         final java.time.LocalDateTime time;
-        final double temp, precipitation;
+        final double temp, precipitation, chance, feels, wind, humidity;
         final int code;
         final boolean day;
 
         Hour(java.time.LocalDateTime time, double temp, double precipitation, int code, boolean day) {
+            this(time, temp, precipitation, code, day, Double.NaN, Double.NaN, Double.NaN, Double.NaN);
+        }
+
+        Hour(java.time.LocalDateTime time, double temp, double precipitation, int code, boolean day,
+             double chance, double feels, double wind, double humidity) {
+            this.chance = chance;
+            this.feels = feels;
+            this.wind = wind;
+            this.humidity = humidity;
             this.time = time;
             this.temp = temp;
             this.precipitation = precipitation;
@@ -138,7 +192,9 @@ final class Forecast {
                 if (time.compareTo(current) < 0 || !Double.isFinite(temps.optDouble(i))
                         || codes.isNull(i) || daylight.isNull(i)) continue;
                 result.add(new Hour(java.time.LocalDateTime.parse(time), temps.optDouble(i),
-                        amounts.optDouble(i), codes.getInt(i), daylight.getInt(i) == 1));
+                        amounts.optDouble(i), codes.getInt(i), daylight.getInt(i) == 1,
+                        number(data, "precipitation_probability", i), number(data, "apparent_temperature", i),
+                        number(data, "wind_speed_10m", i), number(data, "relative_humidity_2m", i)));
             }
         } catch (JSONException | java.time.DateTimeException ignored) {
             // A partial hourly feed must not hide current conditions.
@@ -146,19 +202,19 @@ final class Forecast {
         return result;
     }
 
-    static List<Hour> outlook(List<Hour> hours, LocalDate date) {
+    static int initialHourIndex(List<Hour> points, boolean today) {
+        if (!today) {
+            for (int i = 0; i < points.size(); i++) {
+                if (points.get(i).time.getHour() >= 9) return i;
+            }
+        }
+        return 0;
+    }
+
+    static List<Hour> onDate(List<Hour> hours, LocalDate date) {
         List<Hour> result = new ArrayList<>();
         for (Hour hour : hours) {
-            if (date != null && (!date.equals(hour.time.toLocalDate()) || hour.time.getHour() % 3 != 0
-                    || hour.time.getHour() < 6)) continue;
-            result.add(hour);
-            if (result.size() == 6) break;
-        }
-        // Late evening may still have 22:00 and 23:00 even after the last regular slot.
-        if (date != null && result.isEmpty()) {
-            for (Hour hour : hours) {
-                if (date.equals(hour.time.toLocalDate()) && hour.time.getHour() > 21) result.add(hour);
-            }
+            if (date.equals(hour.time.toLocalDate())) result.add(hour);
         }
         return result;
     }
@@ -178,7 +234,9 @@ final class Forecast {
         // and Google, had snow falling.
         JSONObject reply = get("https://api.open-meteo.com/v1/forecast?" + where + "&models=icon_seamless"
                 + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,is_day,wind_speed_10m"
-                + "&hourly=temperature_2m,weather_code,is_day,precipitation"
+                + "&hourly=temperature_2m,weather_code,is_day,precipitation,precipitation_probability"
+                + ",apparent_temperature,wind_speed_10m,relative_humidity_2m"
+                + "&daily=sunrise,sunset,precipitation_sum,wind_speed_10m_max,daylight_duration"
                 + "&timezone=auto&forecast_days=" + forecastDays(days));
         JSONObject current = reply.getJSONObject("current");
         double temp = current.getDouble("temperature_2m");
@@ -188,7 +246,7 @@ final class Forecast {
                 code, current.getInt("is_day") == 1, java.time.LocalDateTime.parse(current.getString("time")),
                 days, aqiOrUnknown(where),
                 (int) Math.round(humidity), (int) Math.round(current.optDouble("wind_speed_10m", 0)),
-                hours(reply, current.optString("time")));
+                hours(reply, current.optString("time")), daily(reply));
     }
 
     /**

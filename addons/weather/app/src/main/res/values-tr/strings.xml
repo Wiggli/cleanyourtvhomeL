@@ -67,7 +67,6 @@
     <string name="sky_showers">Sağanak yağmur</string>
     <string name="sky_snow_showers">Sağanak kar</string>
     <string name="sky_thunderstorm">Gök gürültülü sağanak</string>
-    <string name="next_hours">Önümüzdeki saatler</string>
     <string name="daily_outlook">Gün</string>
     <string name="no_hours">Saatlik veri yok</string>
     <string name="precipitation_mm">%1$.1f mm</string>
@@ -78,4 +77,19 @@
     <string name="past">Geçti</string>
     <string name="dry">Önümüzdeki 6 saat yağışsız</string>
     <string name="wet_at">%2$s civarı %1$s</string>
+    <string name="daylight">Gün ışığı</string>
+    <string name="sunrise">Gün doğumu</string>
+    <string name="sunset">Gün batımı</string>
+    <string name="total_precip">Toplam yağış</string>
+    <string name="peak_wind">En güçlü rüzgâr</string>
+    <string name="time_column">Saat</string>
+    <string name="conditions_column">Hava</string>
+    <string name="temp_column">Sıc.</string>
+    <string name="feels_column">Hissedilen</string>
+    <string name="chance_column">Yağış olasılığı</string>
+    <string name="precip_column">Miktar</string>
+    <string name="wind_column">Rüzgâr</string>
+    <string name="humidity_column">Nem</string>
+    <string name="day_controls">↑ ↓  Saatler      ‹ ›  Gün değiştir      Haftaya dön</string>
+    <string name="day_hint">Saatlik tahmin için günü seçip OK tuşuna basın</string>
 </resources>

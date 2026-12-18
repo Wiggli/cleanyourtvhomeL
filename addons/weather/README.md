@@ -5,7 +5,7 @@ index as a coloured pill, and a week starting today. Morning, afternoon and even
 [module card](../../docs/modules.md), so once you answer **Show card** its tile reads "Weather" with a
 sky-blue glow; on any other Android TV home it is an ordinary app.
 
-Use the remote to highlight a day and preview conditions from 06:00 to 21:00 at three-hour intervals. OK opens detailed conditions in words. The animated coastal sky follows current local conditions while Weather is visible and respects disabled system animations. Move back to the bottom controls to see the next six hours. Precipitation in millimetres refers to the hour ending at each displayed time.
+Choose a day and press OK for a full-screen forecast. Up and Down scroll through the hours, Left and Right switch days, and Back returns to the week. The coastal animation follows the current weather while the main screen is visible. The hourly list starts with the remaining forecast for today. Totals cover the whole local day. Precipitation in millimetres refers to the hour ending at each displayed time.
 
 - **The city** is chosen once: type its name with the remote's keyboard (or voice), pick it from the matches,
   and it is kept. **Change city** at the bottom chooses another.

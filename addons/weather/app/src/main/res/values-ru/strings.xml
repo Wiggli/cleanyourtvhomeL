@@ -69,7 +69,6 @@
     <string name="sky_showers">Ливень</string>
     <string name="sky_snow_showers">Ливневый снег</string>
     <string name="sky_thunderstorm">Гроза</string>
-    <string name="next_hours">Ближайшие часы</string>
     <string name="daily_outlook">День</string>
     <string name="no_hours">Почасовой прогноз недоступен</string>
     <string name="precipitation_mm">%1$.1f мм</string>
@@ -80,4 +79,19 @@
     <string name="past">Прошло</string>
     <string name="dry">Без осадков в ближайшие 6 часов</string>
     <string name="wet_at">%1$s около %2$s</string>
+    <string name="daylight">Световой день</string>
+    <string name="sunrise">Восход</string>
+    <string name="sunset">Закат</string>
+    <string name="total_precip">Сумма осадков</string>
+    <string name="peak_wind">Максимальный ветер</string>
+    <string name="time_column">Время</string>
+    <string name="conditions_column">Погода</string>
+    <string name="temp_column">Темп.</string>
+    <string name="feels_column">По ощущ.</string>
+    <string name="chance_column">Шанс дождя</string>
+    <string name="precip_column">Осадки</string>
+    <string name="wind_column">Ветер</string>
+    <string name="humidity_column">Влажн.</string>
+    <string name="day_controls">↑ ↓  Часы      ‹ ›  День      Назад к неделе</string>
+    <string name="day_hint">Выберите день и нажмите OK для почасового прогноза</string>
 </resources>
