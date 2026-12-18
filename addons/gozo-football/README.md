@@ -6,10 +6,11 @@ Installing this add-on is optional and it should only be installed on the Luqa G
 
 ## What it shows
 
-- Matches opens on the current local day, shows live games first, then followed teams and the remaining fixtures. Choose a league and use All, Live, Upcoming or Results to narrow the list. Counts reflect the other active filter.
-- Use the directional pad to highlight a match and OK to open its timeline, lineups and team stats. Back returns to the selected match.
+- Matches opens on the current local day, shows live games first, then followed teams and the remaining fixtures. Choose a league and use All, Live, Upcoming or Results to narrow the list. League counts follow the active filter.
+- Press OK on a fixture for its venue, league positions, recent results and previous meetings where available. Each recent result shows the featured club’s goals first. Previous meetings use home team first.
+- Live and finished matches open the timeline. Press OK on an event for the commentary. Overview, Lineups and Stats share the same scoreboard. Before kick-off, Stats shows season figures. Back returns to the selected match.
 - Favourites shows upcoming fixtures and recent results for all followed teams or for a single team. Choose **Add a team** to search ESPN's clubs and national teams.
-- Tables shows standings for the selected competition where ESPN supplies them.
+- Tables shows standings with club crests. Select a club to see its record, including goals scored and conceded where available.
 - Settings groups followed teams and competitions in the same interface. Changes are saved immediately. The Gozo Home widget still shows the next selected fixture.
 
 The app queries ESPN's public, undocumented football feeds and team crest CDN. Today's scores refresh once a minute while the match list is open and a fixture is live or about to start. Lineups, events, stats and tables depend on competition and match coverage. The ESPN interfaces can change without notice.
