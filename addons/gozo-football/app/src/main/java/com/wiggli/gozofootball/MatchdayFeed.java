@@ -61,6 +61,43 @@ final class MatchdayFeed {
         }
     }
 
+    static List<Game> nextFixtures(String league, LocalDate after, ZoneId zone) throws Exception {
+        LocalDate first = after.plusDays(1);
+        if (first.isBefore(LocalDate.now(zone))) first = LocalDate.now(zone);
+        LocalDate month = first.atStartOfDay(zone).withZoneSameInstant(SCOREBOARD_ZONE)
+                .toLocalDate().withDayOfMonth(1);
+        Map<String, Game> games = new LinkedHashMap<>();
+        DateTimeFormatter query = DateTimeFormatter.ofPattern("yyyyMM", java.util.Locale.ROOT);
+        for (int i = 0; i < 4; i++) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            JSONObject response = read(SITE + league + "/scoreboard?dates="
+                    + query.format(month.plusMonths(i)) + "&limit=500");
+            JSONArray events = response.getJSONArray("events");
+            for (int n = 0; n < events.length(); n++) {
+                JSONObject event = events.optJSONObject(n);
+                if (event == null) continue;
+                try {
+                    long time = FootballConfig.parseKickoffMillis(event.optString("date"));
+                    if (Instant.ofEpochMilli(time).atZone(zone).toLocalDate().isBefore(first)) continue;
+                    String id = event.optString("id");
+                    if (!id.matches("[0-9]+")) continue;
+                    Game game = fromCompetition(league, id, time, array(event, "competitions").optJSONObject(0));
+                    if (game != null && "pre".equals(game.state)) games.put(id, game);
+                } catch (java.time.DateTimeException ignored) {
+                    // Ignore undated fixtures.
+                }
+            }
+            if (!games.isEmpty()) break;
+        }
+        List<Game> result = new ArrayList<>(games.values());
+        result.sort(Comparator.comparingLong(game -> game.time));
+        if (!result.isEmpty()) {
+            LocalDate next = Instant.ofEpochMilli(result.get(0).time).atZone(zone).toLocalDate();
+            result.removeIf(game -> !Instant.ofEpochMilli(game.time).atZone(zone).toLocalDate().equals(next));
+        }
+        return result;
+    }
+
     static JSONObject details(Game game) throws Exception {
         return read(SITE + game.league + "/summary?event=" + game.id);
     }

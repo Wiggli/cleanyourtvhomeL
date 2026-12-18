@@ -7,6 +7,7 @@ Installing this add-on is optional and it should only be installed on the Luqa G
 ## What it shows
 
 - Matches opens on the current local day, shows live games first, then followed teams and the remaining fixtures. Choose a league and use All, Live, Upcoming or Results to narrow the list. League counts follow the active filter.
+- In Matches, press Down from All competitions to reach European Cups or your starred shortcuts. Select a competition and choose Add to favourites to pin it. Off entries can be enabled with OK. Empty dates show the next available matchday from the current and following three calendar months when ESPN lists fixtures.
 - Press OK on a fixture for its venue, league positions, recent results and previous meetings where available. Each recent result shows the featured club’s goals first. Previous meetings use home team first.
 - Live and finished matches open the timeline. Press OK on an event for the commentary. Overview, Lineups and Stats share the same scoreboard. Before kick-off, Stats shows season figures. Back returns to the selected match.
 - Favourites shows upcoming fixtures and recent results for all followed teams or for a single team. Choose **Add a team** to search ESPN's clubs and national teams.

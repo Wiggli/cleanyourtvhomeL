@@ -28,6 +28,7 @@ final class FootballConfig {
             new Competition("mlt.1", "Maltese Premier League", "Malta"),
             new Competition("uefa.champions", "Champions League", "Europe"),
             new Competition("uefa.europa", "Europa League", "Europe"),
+            new Competition("uefa.europa.conf", "Conference League", "Europe"),
             new Competition("eng.fa", "FA Cup", "England"),
             new Competition("eng.league_cup", "League Cup", "England"),
             new Competition("ita.coppa_italia", "Coppa Italia", "Italy"),
@@ -39,9 +40,9 @@ final class FootballConfig {
 
     static final Team[] TEAMS = new Team[] {
             new Team("manchester_united", "Manchester United", "MU", 360,
-                    "eng.1", "uefa.champions", "uefa.europa", "eng.fa", "eng.league_cup"),
+                    "eng.1", "uefa.champions", "uefa.europa", "uefa.europa.conf", "eng.fa", "eng.league_cup"),
             new Team("ac_milan", "AC Milan", "ACM", 103,
-                    "ita.1", "uefa.champions", "uefa.europa", "ita.coppa_italia"),
+                    "ita.1", "uefa.champions", "uefa.europa", "uefa.europa.conf", "ita.coppa_italia"),
             new Team("england", "England", "ENG", 448,
                     "fifa.world", "uefa.nations", "uefa.euro", "fifa.friendly"),
             new Team("italy", "Italy", "ITA", 162,
