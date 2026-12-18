@@ -643,25 +643,38 @@ public final class MatchdayActivity extends Activity {
         String phase = MatchRowText.phase(game.state, game.status, kickoff);
         boolean live = "in".equals(game.state);
         String main = MatchdayHeader.fixtureMain(game.state, kickoff, phase, game.homeScore, game.awayScore);
-        boolean pre = "pre".equals(game.state);
-        String sub = pre ? "" : phase;
+        String statusText = MatchdayHeader.fixtureStatus(game.state, kickoff, phase, main);
         String league = leagueName(game);
+        String leagueText = MatchdayHeader.fixtureLeague(league, competitionFilter != null, favourite);
         fixture.setContentDescription(league + ", " + game.home + " vs " + game.away + ", " + main
-                + (sub.isEmpty() ? "" : ", " + sub));
-        LinearLayout broadcast = column();
-        TextView caption = label((favourite ? "★  " : "") + league, 14, favourite ? ACCENT : MUTED, true);
-        caption.setMaxLines(2);
-        caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        broadcast.addView(caption);
-        if (!sub.isEmpty()) broadcast.addView(label(sub, 14, live ? LIVE : MUTED, false));
-        fixture.addView(broadcast, new LinearLayout.LayoutParams(dp(112), -2));
+                + (statusText.isEmpty() ? "" : ", " + statusText) + (favourite ? ", favourite" : ""));
+
+        // Symmetric team cells keep the scoreboard centred across the fixture, whatever the league name.
         addWeighted(fixture, fixtureTeam(game.home, game.homeId, true));
         LinearLayout middle = column();
         middle.setGravity(Gravity.CENTER);
         TextView score = centred(main, 22, live ? LIVE : INK);
         score.setFontFeatureSettings("tnum");
+        score.setIncludeFontPadding(false);
+        score.setMaxLines(2);
+        score.setEllipsize(android.text.TextUtils.TruncateAt.END);
         middle.addView(score);
-        fixture.addView(middle, new LinearLayout.LayoutParams(dp(96), -2));
+        if (!statusText.isEmpty()) {
+            TextView status = centred(statusText, 13, live ? LIVE : INK);
+            status.setIncludeFontPadding(false);
+            status.setMaxLines(2);
+            status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            middle.addView(status);
+        }
+        if (!leagueText.isEmpty()) {
+            TextView caption = centred(leagueText, 12, favourite ? ACCENT : MUTED);
+            caption.setIncludeFontPadding(false);
+            caption.setSingleLine(true);
+            caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            caption.setMaxWidth(dp(126));
+            middle.addView(caption);
+        }
+        fixture.addView(middle, new LinearLayout.LayoutParams(dp(136), -2));
         addWeighted(fixture, fixtureTeam(game.away, game.awayId, false));
 
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);

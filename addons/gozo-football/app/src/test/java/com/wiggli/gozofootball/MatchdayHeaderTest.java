@@ -23,4 +23,18 @@ public final class MatchdayHeaderTest {
         assertEquals("Cancelled", MatchdayHeader.fixtureMain("pre", "18:30", "Cancelled", "", ""));
         assertEquals("Kickoff TBD", MatchdayHeader.fixtureMain("pre", "TBD", "TBD", "", ""));
     }
+    @Test public void scoreboardStatusDoesNotRelyOnColourOrRepeatPostponement() {
+        assertEquals("Kickoff", MatchdayHeader.fixtureStatus("pre", "18:30", "18:30", "18:30"));
+        assertEquals("", MatchdayHeader.fixtureStatus("pre", "18:30", "Postponed", "Postponed"));
+        assertEquals("", MatchdayHeader.fixtureStatus("pre", "TBD", "TBD", "Kickoff TBD"));
+        assertEquals("Live · 27′", MatchdayHeader.fixtureStatus("in", "18:30", "Live · 27′", "0 : 1"));
+        assertEquals("Full-time", MatchdayHeader.fixtureStatus("post", "18:30", "Full-time", "2 : 1"));
+    }
+
+    @Test public void leagueChoiceRemovesRepeatedLabelsWithoutHidingFavourites() {
+        assertEquals("Premier League", MatchdayHeader.fixtureLeague("Premier League", false, false));
+        assertEquals("★ Premier League", MatchdayHeader.fixtureLeague("Premier League", false, true));
+        assertEquals("", MatchdayHeader.fixtureLeague("Premier League", true, false));
+        assertEquals("★ Favourite", MatchdayHeader.fixtureLeague("Premier League", true, true));
+    }
 }

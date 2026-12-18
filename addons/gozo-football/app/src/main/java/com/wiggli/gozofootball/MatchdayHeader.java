@@ -26,4 +26,13 @@ final class MatchdayHeader {
         if (left.equals(MatchRowText.MISSING_SCORE) && right.equals(MatchRowText.MISSING_SCORE)) return left;
         return left + " : " + right;
     }
+    static String fixtureStatus(String state, String kickoff, String phase, String main) {
+        if ("pre".equals(state)) return main.equals(kickoff) ? "Kickoff" : "";
+        return phase.equals(main) ? "" : phase;
+    }
+
+    static String fixtureLeague(String league, boolean leagueAlreadySelected, boolean favourite) {
+        if (leagueAlreadySelected) return favourite ? "★ Favourite" : "";
+        return favourite ? "★ " + league : league;
+    }
 }
