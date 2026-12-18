@@ -734,6 +734,10 @@ public final class MatchdayActivity extends Activity {
         fixture.setPadding(dp(16), dp(6), dp(16), dp(6));
         fixture.setMinimumHeight(dp(63));
         fixture.setBackground(matchRowSurface());
+        lift(fixture);
+        fixture.setOnFocusChangeListener((v, focused) -> {
+            if (focused) lightTeams(game.homeId, game.awayId);
+        });
         fixture.setFocusable(true);
         fixture.setOnClickListener(view -> openGame(game));
 
@@ -805,11 +809,8 @@ public final class MatchdayActivity extends Activity {
     }
 
     private StateListDrawable matchRowSurface() {
-        GradientDrawable normal = surface(0xff142940);
-        normal.setCornerRadius(dp(7));
-        GradientDrawable focused = surface(0xff195987);
-        focused.setCornerRadius(dp(7));
-        focused.setStroke(dp(2), 0xffcdefff);
+        GradientDrawable normal = plate(0xed1c324b, 0xe50e1d32, 0x313f719a);
+        GradientDrawable focused = plate(0xff346da3, 0xff123659, 0xffcbf2ff);
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_focused}, focused);
         states.addState(new int[]{}, normal);
@@ -879,8 +880,10 @@ public final class MatchdayActivity extends Activity {
         hero.setGravity(Gravity.CENTER_VERTICAL);
         hero.setPadding(dp(18), dp(14), dp(18), dp(14));
         GradientDrawable banner = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xff184671, 0xff102944, 0xff233862});
+                new int[]{stadium.tint(true), 0xff0e1e34, stadium.tint(false)});
         banner.setCornerRadius(dp(12));
+        banner.setStroke(1, 0x5087b4da);
+        hero.setElevation(dp(4));
         hero.setBackground(banner);
         addWeighted(hero, featuredTeam(selectedGame.home, selectedGame.homeId));
         LinearLayout result = column();
@@ -1464,6 +1467,17 @@ public final class MatchdayActivity extends Activity {
         item.setPadding(dp(12), dp(5), dp(12), dp(5));
         item.setMinimumHeight(dp(45));
         item.setBackground(focusSurface(selected ? SELECTED : Color.TRANSPARENT));
+        lift(item);
+        boolean club = tag.matches("team:[0-9]+");
+        int badgeId = club ? Integer.parseInt(tag.substring(5)) : 0;
+        if (club) {
+            LinearLayout.LayoutParams crest = new LinearLayout.LayoutParams(dp(29), dp(29));
+            crest.setMarginEnd(dp(9));
+            item.addView(crestView(title, badgeId), crest);
+        }
+        item.setOnFocusChangeListener((v, focused) -> {
+            if (focused) lightTeams(badgeId, 0);
+        });
         item.setFocusable(true);
         item.setOnClickListener(view -> action.run());
         if ((tag.startsWith("league:") && !tag.equals("league:null"))
@@ -1518,6 +1532,10 @@ public final class MatchdayActivity extends Activity {
                     new String[]{statValue(values, "gamesPlayed"), statValue(values, "wins"),
                             statValue(values, "ties"), statValue(values, "losses"),
                             statValue(values, "pointDifferential"), statValue(values, "points")}, false);
+            teamRow.setOnFocusChangeListener((v, focused) -> {
+                if (focused) lightTeams(team.optInt("id"), 0);
+                v.setBackground(focused ? plate(0xff316697, 0xff173b62, 0xffbbeaff) : surface(SURFACE));
+            });
             teamRow.setOnClickListener(v -> showRecord(name, values));
         }
     }
@@ -1645,7 +1663,25 @@ public final class MatchdayActivity extends Activity {
         addCard(content, line);
     }
 
+    private int homeBadge, awayBadge;
+
+    private void lightTeams(int home, int away) {
+        homeBadge = home;
+        awayBadge = away;
+        stadium.teams(crests.get(home), crests.get(away));
+    }
+
+    private void lift(View view) {
+        android.animation.StateListAnimator states = new android.animation.StateListAnimator();
+        states.addState(new int[]{android.R.attr.state_focused},
+                android.animation.ObjectAnimator.ofFloat(view, "translationZ", dp(6)).setDuration(125));
+        states.addState(new int[]{}, android.animation.ObjectAnimator.ofFloat(view, "translationZ", 0).setDuration(150));
+        view.setStateListAnimator(states);
+    }
+
     private void resetContent() {
+        if (page == Page.DETAILS && selectedGame != null) lightTeams(selectedGame.homeId, selectedGame.awayId);
+        else lightTeams(page == Page.FAVOURITES ? teamFilter : 0, 0);
         if (nextRequest != null) nextRequest.cancel(true);
         scroll.setFocusable(false);
         scroll.setBackground(null);
@@ -1686,7 +1722,8 @@ public final class MatchdayActivity extends Activity {
         button.setPadding(dp(11), dp(4), dp(11), dp(4));
         button.setMinHeight(dp(40));
         button.setMinWidth(dp(40));
-        button.setBackground(focusSurface(active ? SELECTED : Color.TRANSPARENT));
+        button.setBackground(focusSurface(active ? SELECTED : 0x99132640));
+        lift(button);
         button.setOnClickListener(view -> {
             action.run();
             View replacement = controls.findViewWithTag(title);
@@ -1774,6 +1811,7 @@ public final class MatchdayActivity extends Activity {
                     return;
                 }
                 crests.put(id, loaded);
+                if (homeBadge == id || awayBadge == id) lightTeams(homeBadge, awayBadge);
                 for (WeakReference<ImageView> reference : targets) {
                     ImageView view = reference.get();
                     if (view != null) displayCrest(view, loaded, id);
@@ -1806,6 +1844,8 @@ public final class MatchdayActivity extends Activity {
         text.setText(value);
         text.setTextSize(size);
         text.setTextColor(colour);
+        text.setShadowLayer(dp(3), 0, dp(1), 0x99000917);
+        if (size >= 21) text.setLetterSpacing(-0.022f);
         if (bold) text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return text;
     }
@@ -1823,12 +1863,20 @@ public final class MatchdayActivity extends Activity {
         return background;
     }
 
+    private GradientDrawable plate(int top, int base, int rim) {
+        GradientDrawable shape = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{top, base});
+        shape.setCornerRadius(dp(9));
+        shape.setStroke(Color.alpha(rim) > 180 ? dp(2) : 1, rim);
+        return shape;
+    }
+
     private StateListDrawable focusSurface(int colour) {
-        GradientDrawable focused = surface(colour == Color.TRANSPARENT ? colour : 0xff225d8a);
-        focused.setStroke(dp(2), 0xffcdefff);
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_focused}, focused);
-        states.addState(new int[]{}, surface(colour));
+        states.addState(new int[]{android.R.attr.state_pressed}, plate(0xff286998, 0xff10263e, INK));
+        states.addState(new int[]{android.R.attr.state_focused}, plate(0xff366895, 0xff16395b, 0xffd5f5ff));
+        states.addState(new int[]{}, colour == SELECTED ? plate(0xff245682, 0xff102e50, 0x8384d5ff)
+                : colour == Color.TRANSPARENT ? surface(colour) : plate(0xdc203650, colour, 0x59607c9c));
         return states;
     }
 

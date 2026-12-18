@@ -1,71 +1,144 @@
 package com.wiggli.gozofootball;
 
 import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.Paint;
+import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.widget.FrameLayout;
 
 final class StadiumView extends FrameLayout {
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final View lights;
     private final ObjectAnimator sweep;
-    private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final java.util.Random random = new java.util.Random();
+    private final android.util.LruCache<Bitmap, Integer> colours = new android.util.LruCache<>(32);
+    private Bitmap home, away;
+    private int left = 0xff1879b6, right = 0xff4b67c5;
 
     StadiumView(Context context) {
         super(context);
-        setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xff102944, 0xff08192e, 0xff041421}));
+        setWillNotDraw(false);
         lights = new View(context);
-        addView(lights, new LayoutParams(-1, -1));
+        addView(lights, new LayoutParams(-1,-1));
         sweep = ObjectAnimator.ofFloat(lights, View.TRANSLATION_X, 0, 1);
-        sweep.setDuration(24000);
+        sweep.setDuration(14500);
         sweep.setRepeatMode(ObjectAnimator.REVERSE);
         sweep.setRepeatCount(ObjectAnimator.INFINITE);
     }
 
     void motion(boolean enabled) {
         sweep.cancel();
-        if (enabled && android.animation.ValueAnimator.areAnimatorsEnabled()) sweep.start();
+        if (enabled && ValueAnimator.areAnimatorsEnabled()) sweep.start();
         else lights.setTranslationX(0);
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         super.onSizeChanged(w,h,oldW,oldH);
-        sweep.setFloatValues(-w*.26f,w*.26f);
+        sweep.setFloatValues(-w*.39f,w*.39f);
         GradientDrawable glow = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x433bb9ff,0x003bb9ff});
+                new int[]{0x26afeeff,0x00afeeff});
         glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        glow.setGradientRadius(w*.34f);
-        glow.setGradientCenter(.5f,.69f);
+        glow.setGradientRadius(w*.33f);
+        glow.setGradientCenter(.5f,.66f);
         lights.setBackground(glow);
     }
 
-    private final java.util.Random crowd = new java.util.Random();
+    private int colour(Bitmap badge, int fallback) {
+        if (badge == null) return fallback;
+        Integer hit = colours.get(badge);
+        if (hit != null) return hit;
+        float[] hsv = new float[3];
+        int[] votes = new int[24];
+        int best = 0;
+        for (int y=0;y<badge.getHeight();y+=4) for (int x=0;x<badge.getWidth();x+=4) {
+            int pixel = badge.getPixel(x,y);
+            if (Color.alpha(pixel)<180) continue;
+            Color.colorToHSV(pixel,hsv);
+            if (hsv[1]<.35f || hsv[2]<.22f) continue;
+            int bin = Math.round(hsv[0]/15)%24;
+            votes[bin] += Math.round(100*hsv[1]*hsv[2]);
+            if (votes[bin]>votes[best]) best=bin;
+        }
+        int result = votes[best]==0 ? fallback : Color.HSVToColor(new float[]{best*15,.88f,.95f});
+        colours.put(badge,result);
+        return result;
+    }
+
+    int tint(boolean first) {
+        int colour = first ? left : right;
+        return Color.rgb(8 + Color.red(colour)/3, 18 + Color.green(colour)/3, 32 + Color.blue(colour)/3);
+    }
+
+    void teams(Bitmap first, Bitmap second) {
+        if (home==first && away==second) return;
+        home=first;
+        away=second;
+        left=colour(first,0xff1879b6);
+        right=colour(second,first==null ? 0xff4b67c5 : left);
+        invalidate();
+    }
+
+    private void wash(Canvas c, float x, float y, float radius, int colour, int alpha) {
+        p.setShader(new RadialGradient(x,y,radius,(colour&0xffffff)|(alpha<<24),
+                colour&0xffffff,Shader.TileMode.CLAMP));
+        c.drawRect(0,0,960,540,p);
+        p.setShader(null);
+    }
 
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
         c.save();
         c.scale(getWidth()/960f,getHeight()/540f);
-        pen.setStyle(Paint.Style.FILL);
-        for (int side = 100; side <= 860; side += 760) {
-            pen.setColor(0x54a6dfff);
-            for (int j = 0; j < 20; j++) c.drawCircle(side-27+(j%10)*6,343+j/10*6,1.8f,pen);
+        c.drawColor(0xff050d1c);
+        p.setStyle(Paint.Style.FILL);
+        wash(c,65,20,620,left,113);
+        wash(c,905,96,545,right,112);
+        p.setAlpha(31);
+        if (home!=null) c.drawBitmap(home,null,new RectF(-22,-55,218,185),p);
+        if (away!=null) c.drawBitmap(away,null,new RectF(742,-55,982,185),p);
+        p.setAlpha(255);
+        random.setSeed(512);
+        for (int tier=0;tier<3;tier++) {
+            for (int x=0;x<960;x+=4) {
+                float dx=(x-480)/480f;
+                float y=342+tier*39-(100-tier*30)*dx*dx;
+                p.setColor(0x9a101d30);
+                c.drawRect(x,y,x+4,470,p);
+                p.setColor(0x665d7997);
+                c.drawRect(x,y,x+4,y+1,p);
+                if (x%64<8) continue;
+                for (int r=0;r<7;r++) {
+                    p.setColor(random.nextInt(18)==0 ? 0x86d6efff : x<480 ? left : right);
+                    p.setAlpha(24+random.nextInt(82));
+                    c.drawCircle(x+random.nextInt(4),y+6+r*4,1,p);
+                }
+            }
         }
-        crowd.setSeed(42);
-        for (int i = 0; i < 1450; i++) {
-            float x = crowd.nextFloat()*960;
-            pen.setColor(i%9 == 0 ? 0x54aadfff : 0x283270a2);
-            c.drawCircle(x, 375+crowd.nextFloat()*68-55*(x/480-1)*(x/480-1),.85f,pen);
+        for (int x : new int[]{42,918}) {
+            wash(c,x,245,145,0xfface4ff,75);
+            p.setColor(0x779fcae0);
+            c.drawRect(x-2,247,x+2,300,p);
+            p.setColor(0x99deefff);
+            for (int n=0;n<24;n++) c.drawCircle(x-21+n%8*6,232+n/8*5,1.65f,p);
         }
-        pen.setColor(0x65104748);
-        c.drawRect(0,444,960,540,pen);
-        pen.setStyle(Paint.Style.STROKE);
-        pen.setColor(0x3559aeb1);
-        c.drawLine(0,453,960,453,pen);
-        c.drawLine(480,453,480,540,pen);
-        c.drawOval(378,471,582,514,pen);
+        p.setShader(new LinearGradient(0,458,0,540,0xff11483e,0xff061d24,Shader.TileMode.CLAMP));
+        c.drawRect(0,458,960,540,p);
+        p.setShader(null);
+        p.setColor(0x1256b798);
+        for (int y=459;y<540;y+=(y-450)/3+4) c.drawRect(0,y,960,y+(y-450)/6,p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.3f);
+        p.setColor(0x357eddb9);
+        c.drawLine(0,468,960,468,p);
+        c.drawLine(480,468,480,540,p);
+        c.drawOval(378,484,582,529,p);
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(new LinearGradient(0,170,0,540,new int[]{0x00040e1e,0x99040e1e,0x75040e1e},
+                new float[]{0f,.26f,1f},Shader.TileMode.CLAMP));
+        c.drawRect(0,170,960,540,p);
+        p.setShader(null);
         c.restore();
     }
 }
