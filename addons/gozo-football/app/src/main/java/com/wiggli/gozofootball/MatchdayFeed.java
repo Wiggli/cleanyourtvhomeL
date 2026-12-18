@@ -139,6 +139,9 @@ final class MatchdayFeed {
 
     static Game updatedGame(Game previous, JSONObject details) {
         JSONObject competition = array(child(details, "header"), "competitions").optJSONObject(0);
+        // An incomplete details response must not turn a live score into a kickoff.
+        String state = object(child(child(competition, "status"), "type"), "state");
+        if (!"pre".equals(state) && !"in".equals(state) && !"post".equals(state)) return previous;
         Game fresh = fromCompetition(previous.league, previous.id, previous.time, competition);
         if (fresh != null) fresh.leagueLabel = previous.leagueLabel;
         return fresh == null ? previous : fresh;
