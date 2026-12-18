@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 2f56e62..48b773a 100644
+index 2f56e62..96ff6b8 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -11,7 +11,7 @@ val localProps = Properties().apply {
@@ -21,8 +21,8 @@ index 2f56e62..48b773a 100644
          targetSdk = 37
 -        versionCode = 36
 -        versionName = "0.0.36"
-+        versionCode = 38
-+        versionName = "1.1"
++        versionCode = 39
++        versionName = "1.2"
 
 -        externalNativeBuild {
 -            cmake {
@@ -116,8 +116,274 @@ index dfa7492..10589b0 100644
      val OVERSCANNED = bool("overscanned", false, restart = true)
      val REQUIRE_PIN = bool("require_pin", false, restart = true)
      val ALLOW_NEW_CONN = bool("allow_new_conn", true, restart = true)
+diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoPipeline.kt b/app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoPipeline.kt
+index d9e1ca4..40ddb9c 100644
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoPipeline.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoPipeline.kt
+@@ -31,7 +31,14 @@ class VideoPipeline {
+     private var aTex = 0
+     private var uTexMatrix = 0
+     private val texMatrix = FloatArray(16)
+-    private var hasFrame = false
++    @Volatile private var hasFrame = false
++    private var generation = 0
++
++    fun clearLastFrame() = synchronized(lock) {
++        generation++
++        frameAvailable = false
++        hasFrame = false
++    }
+
+     private var surfaceTexture: SurfaceTexture? = null
+     var inputSurface: Surface? = null; private set
+@@ -89,8 +96,10 @@ class VideoPipeline {
+             var newDisplay: Surface? = null
+             var displayChanged = false
+             var doFrame = false
++            val epoch: Int
+             synchronized(lock) {
+                 while (running && !frameAvailable && !displayDirty) lock.wait()
++                epoch = generation
+                 if (running && displayDirty) {
+                     newDisplay = pendingDisplay
+                     displayChanged = true
+@@ -103,7 +112,7 @@ class VideoPipeline {
+             }
+             if (!running) break
+             if (displayChanged) _bindDisplay(newDisplay)
+-            if (doFrame) _consumeAndDraw()
++            if (doFrame) _consumeAndDraw(epoch)
+         }
+         _releaseGl()
+     }
+@@ -128,21 +137,20 @@ class VideoPipeline {
+         if (hasFrame) _render()
+     }
+
+-    private fun _consumeAndDraw() {
++    private fun _consumeAndDraw(epoch: Int) {
+         val st = surfaceTexture ?: return
+         val egl = egl ?: return
+-        if (window == EGL14.EGL_NO_SURFACE) {
+-            // no display: keep consuming so decoder doesn't stall
+-            egl.makeCurrent()
+-            st.updateTexImage()
+-            hasFrame = true
+-            return
+-        }
+-        egl.makeCurrent(window)
++        val attached = window != EGL14.EGL_NO_SURFACE
++        if (attached) egl.makeCurrent(window) else egl.makeCurrent()
++        // The first frame can arrive before Compose attaches a display surface.
++        // Capture the crop and orientation now, even when no draw is possible.
+         st.updateTexImage()
+         st.getTransformMatrix(texMatrix)
+-        hasFrame = true
+-        _render()
++        synchronized(lock) {
++            if (epoch != generation) return
++            hasFrame = true
++        }
++        if (attached) _render()
+     }
+
+     private fun _render() {
+@@ -206,6 +214,7 @@ class VideoPipeline {
+     }
+
+     private fun _releaseGl() {
++        clearLastFrame()
+         surfaceTexture?.release()
+         surfaceTexture = null
+         inputSurface?.release()
+diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoRenderer.kt b/app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoRenderer.kt
+index 4dfb773..a9093e1 100644
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoRenderer.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/renderer/VideoRenderer.kt
+@@ -4,6 +4,8 @@ import android.content.Context
+ import android.media.MediaCodec
+ import android.media.MediaCodecInfo
+ import android.media.MediaFormat
++import android.os.Handler
++import android.os.HandlerThread
+ import android.util.Log
+ import android.view.Surface
+ import io.github.jqssun.airplay.renderer.DecoderSelector.Companion.videoCaps
+@@ -22,6 +24,39 @@ class VideoRenderer(ctx: Context) {
+     private var videoWidth = 0
+     private var videoHeight = 0
+     private var firstFrameQueued = false
++    private var maxWidth = 0
++    private var maxHeight = 0
++    private var adaptiveWidth = 0
++    private var adaptiveHeight = 0
++    private val outputInfo = MediaCodec.BufferInfo()
++    private var outputThread: HandlerThread? = null
++    private var outputHandler: Handler? = null
++    private var outstanding = 0
++    private var retryMs = 5L
++    private var scheduled = false
++
++    // A static phone screen may send no more packets. Never depend on the next
++    // input callback to present the last decoded buffer. Sleep once caught up.
++    private val drainTask = object : Runnable {
++        override fun run() = synchronized(lock) {
++            scheduled = false
++            if (codec == null || outstanding <= 0) return@synchronized
++            try {
++                drainOutput()
++                retryMs *= 2
++                if (retryMs <= 160) scheduleDrain()
++            } catch (e: IllegalStateException) {
++                Log.w(TAG, "Output queue reset", e)
++                stopCodec()
++            }
++        }
++    }
++
++    private fun scheduleDrain() {
++        if (scheduled || outstanding <= 0) return
++        val handler = outputHandler ?: return
++        scheduled = handler.postDelayed(drainTask, retryMs)
++    }
+
+     // stats
+     @Volatile var fps = 0; private set
+@@ -52,7 +87,9 @@ class VideoRenderer(ctx: Context) {
+         videoWidth = w
+         videoHeight = h
+         pipeline.setVideoSize(w, h)
+-        stopCodec()
++        if (codec != null && w <= adaptiveWidth && h <= adaptiveHeight) {
++            Log.i(TAG, "Adaptive mirror resize to ${w}x$h")
++        } else stopCodec()
+     }
+
+     // doesn't restart codec; decoder renders into pipeline's own persistent surface
+@@ -71,6 +108,8 @@ class VideoRenderer(ctx: Context) {
+         avcDecoder = selector.avc()
+         hevcDecoder = if (h265 != false) selector.hevc(avcDecoder, w, h, fps, force = h265 == true) else null
+         maxFps = fps
++        maxWidth = w
++        maxHeight = h
+         Log.i(TAG, "decoders: avc=${avcDecoder?.name} hevc=${hevcDecoder?.name}")
+         hevcDecoder != null
+     }
+@@ -87,7 +126,10 @@ class VideoRenderer(ctx: Context) {
+     // codec per mirror session; pipeline persists across sessions
+     fun startSession() = synchronized(lock) { _resetStats() }
+
+-    fun stopSession() = synchronized(lock) { stopCodec() }
++    fun stopSession() = synchronized(lock) {
++        stopCodec()
++        pipeline.clearLastFrame()
++    }
+
+     private fun _resetStats() {
+         fps = 0; bitrateBps = 0; frameCount = 0; codecName = ""
+@@ -136,8 +178,15 @@ class VideoRenderer(ctx: Context) {
+
+             try {
+                 if (codec == null) startCodec(isH265)
++                drainOutput()
+                 _feedToCodec(data, ntpTimeNs)
+                 drainOutput()
++                retryMs = 5L
++                if (scheduled) {
++                    outputHandler?.removeCallbacks(drainTask)
++                    scheduled = false
++                }
++                scheduleDrain()
+             } catch (e: Exception) {
+                 Log.w(TAG, "Codec error, resetting", e)
+                 stopCodec()
+@@ -156,6 +205,7 @@ class VideoRenderer(ctx: Context) {
+                 buf.clear()
+                 buf.put(data)
+                 c.queueInputBuffer(idx, 0, data.size, ntpTimeNs / 1000, 0)
++                outstanding++
+                 firstFrameQueued = true
+                 return
+             }
+@@ -224,8 +274,12 @@ class VideoRenderer(ctx: Context) {
+     private fun _format(mime: String, info: MediaCodecInfo) = MediaFormat.createVideoFormat(mime, videoWidth, videoHeight).apply {
+         setInteger(MediaFormat.KEY_FRAME_RATE, maxFps)
+         if (selector.adaptive(info, mime)) {
+-            setInteger(MediaFormat.KEY_MAX_WIDTH, videoWidth)
+-            setInteger(MediaFormat.KEY_MAX_HEIGHT, videoHeight)
++            val expand = mime == DecoderSelector.AVC && maxWidth in videoWidth..1920 &&
++                maxHeight in videoHeight..1080 && runCatching {
++                    info.videoCaps(mime).isSizeSupported(maxWidth, maxHeight)
++                }.getOrDefault(false)
++            setInteger(MediaFormat.KEY_MAX_WIDTH, if (expand) maxWidth else videoWidth)
++            setInteger(MediaFormat.KEY_MAX_HEIGHT, if (expand) maxHeight else videoHeight)
+         }
+         setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxOf(videoWidth * videoHeight * 3 / 4, 1024 * 1024))
+         if (enforceSdr) {
+@@ -246,11 +300,25 @@ class VideoRenderer(ctx: Context) {
+             try { c.release() } catch (_: Exception) {}
+             throw e
+         }
++        adaptiveWidth = if (!h265 && format.containsKey(MediaFormat.KEY_MAX_WIDTH))
++            format.getInteger(MediaFormat.KEY_MAX_WIDTH) else 0
++        adaptiveHeight = if (format.containsKey(MediaFormat.KEY_MAX_HEIGHT))
++            format.getInteger(MediaFormat.KEY_MAX_HEIGHT) else 0
++        if (outputHandler == null) {
++            val thread = HandlerThread("MirrorOutput").apply { start() }
++            outputThread = thread
++            outputHandler = Handler(thread.looper)
++        }
+         codec = c
+         codecName = (if (h265) "H.265" else "H.264") + " (${c.name})"
+     }
+
+     private fun stopCodec() {
++        outputHandler?.removeCallbacks(drainTask)
++        scheduled = false
++        outstanding = 0
++        adaptiveWidth = 0
++        adaptiveHeight = 0
+         _frameIntervalIdx = 0
+         _frameIntervalCount = 0
+         _lastOutputFrameNs = 0L
+@@ -267,10 +335,24 @@ class VideoRenderer(ctx: Context) {
+
+     private fun drainOutput() {
+         val c = codec ?: return
+-        val info = MediaCodec.BufferInfo()
++        val info = outputInfo
+         while (true) {
+             val idx = c.dequeueOutputBuffer(info, 0)
++            if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
++                val format = c.outputFormat
++                val w = if (format.containsKey("crop-right") && format.containsKey("crop-left"))
++                    format.getInteger("crop-right") - format.getInteger("crop-left") + 1
++                else format.getInteger(MediaFormat.KEY_WIDTH)
++                val h = if (format.containsKey("crop-bottom") && format.containsKey("crop-top"))
++                    format.getInteger("crop-bottom") - format.getInteger("crop-top") + 1
++                else format.getInteger(MediaFormat.KEY_HEIGHT)
++                Log.i(TAG, "Visible decoder output ${w}x$h")
++                continue
++            }
++            @Suppress("DEPRECATION")
++            if (idx == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) continue
+             if (idx < 0) break
++            if (outstanding > 0) outstanding--
+             _recordOutputFrameTime()
+             if (scheduledOutputBufferRelease) {
+                 // schedule frame at VSYNC matching its NTP presentation time
+@@ -288,6 +370,9 @@ class VideoRenderer(ctx: Context) {
+
+     fun release() = synchronized(lock) {
+         stopCodec()
++        outputThread?.quitSafely()
++        outputThread = null
++        outputHandler = null
+         pipeline.release()
+         _resetStats()
+     }
 diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt b/app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt
-index 974c5c2..b52a0d7 100644
+index 974c5c2..8f9e763 100644
 --- a/app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt
 +++ b/app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt
 @@ -343,7 +343,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
@@ -192,11 +458,22 @@ index 974c5c2..b52a0d7 100644
          _lastPin = pin
          pinCallback?.invoke(pin)
          _updateMediaNotification()
+@@ -889,7 +897,9 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
+             videoRenderer.stopSession()
+             _mirroringActive.value = false
+         }
+-        _setAudioOnly(!running)
++        // Video handoff and disconnect also stop mirroring. Only an actual
++        // standalone audio stream (onAudioFormat) should activate Now Playing.
++        if (running) _setAudioOnly(false)
+     }
+
+     private fun _setAudioOnly(audioOnly: Boolean) {
 diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
-index 6918d3e..0b94370 100644
+index 6918d3e..e9a1963 100644
 --- a/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
 +++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
-@@ -117,20 +117,17 @@ fun MainScreen(
+@@ -117,27 +117,24 @@ fun MainScreen(
      }
 
      // fullscreen only once mirroring reports a size: connections rise before the kind is known
@@ -224,13 +501,44 @@ index 6918d3e..0b94370 100644
      // leaving video playback must not fall through to a stale mirroring fullscreen
      LaunchedEffect(videoPlaybackActive) {
          if (videoPlaybackActive) fullscreen = false
-@@ -507,7 +504,23 @@ fun MainScreen(
+     }
+
+     val activity = LocalContext.current as? Activity
+-    val videoScreen = videoPlaybackActive || videoSessionPending
++    val videoScreen = videoPlaybackActive || (videoSessionPending && !mirroringActive)
+     LaunchedEffect(fullscreen, videoScreen) {
+         val window = activity?.window ?: return@LaunchedEffect
+         val controller = WindowInsetsControllerCompat(window, window.decorView)
+@@ -149,6 +146,16 @@ fun MainScreen(
+         }
+     }
+
++    // Avoid flashing the phone home screen while switching between AirPlay Video
++    // and screen mirroring. Preserve the normal home screen on a cold launch.
++    var handoff by remember { mutableStateOf(false) }
++    LaunchedEffect(mirroringActive, videoPlaybackActive, connections, audioOnly) {
++        if (mirroringActive || videoPlaybackActive) handoff = true
++        else {
++            if (connections > 0 && !audioOnly && handoff) kotlinx.coroutines.delay(450)
++            handoff = false
++        }
++    }
+     if (videoScreen) {
+         val videoPlaybackAspect by viewModel.videoPlaybackAspect.collectAsState()
+         val playback: @Composable () -> Unit = {
+@@ -507,7 +514,29 @@ fun MainScreen(
          if (pin != null) fullscreen = false
      }
 
 -    if (fullscreen) {
 +    // Service discovery can briefly open a connection without sending any media.
 +    val idle = isTv() && !mirroringActive && !videoPlaybackActive && !(audioOnly && connections > 0)
++    if (idle && handoff && connections > 0 && pin == null) {
++        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
++            CircularProgressIndicator(modifier = Modifier.size(32.dp))
++        }
++        return
++    }
 +    if (idle && tab != Tab.OVERVIEW) BackHandler { tab = Tab.OVERVIEW }
 +    if (idle && tab == Tab.OVERVIEW) {
 +        val state by viewModel.serverState.collectAsState()
@@ -249,7 +557,7 @@ index 6918d3e..0b94370 100644
          BackHandler { fullscreen = false }
          FullscreenVideo(
              viewModel = viewModel,
-@@ -612,7 +625,7 @@ private fun OverviewContent(
+@@ -612,7 +641,7 @@ private fun OverviewContent(
      val tv = isTv()
      val startFocus = remember { FocusRequester() }
      LaunchedEffect(Unit) {
@@ -682,10 +990,42 @@ index 0000000..967360f
 +    }
 +}
 diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt b/app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt
-index 581bf69..8f25f93 100644
+index 581bf69..9ede7c2 100644
 --- a/app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt
 +++ b/app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt
-@@ -272,6 +272,8 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
+@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.SharingStarted
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.combine
+ import kotlinx.coroutines.flow.stateIn
+ import kotlinx.coroutines.launch
+ import java.io.File
+@@ -259,12 +260,23 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
+     }
+
+     // service binding
++    private var displayUpdates: Job? = null
++
+     fun bindService(svc: AirPlayService) {
++        displayUpdates?.cancel()
+         service = svc
+         updateFromService()
++        // Surface changes should not wait for the progress timer.
++        displayUpdates = viewModelScope.launch {
++            combine(svc.videoAspect, svc.mirroringActive, svc.videoPlaybackActive,
++                svc.audioOnly, svc.connectionCount) { _, _, _, _, _ -> Unit }
++                .collect { if (service === svc) updateFromService() }
++        }
+     }
+
+     fun unbindService() {
++        displayUpdates?.cancel()
++        displayUpdates = null
+         service = null
+     }
+
+@@ -272,6 +284,8 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
          service?.startServer()
      }
 
