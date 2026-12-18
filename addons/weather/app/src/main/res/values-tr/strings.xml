@@ -68,4 +68,8 @@
     <string name="sky_showers">Sağanak yağmur</string>
     <string name="sky_snow_showers">Sağanak kar</string>
     <string name="sky_thunderstorm">Gök gürültülü sağanak</string>
+    <string name="next_hours">Önümüzdeki saatler</string>
+    <string name="daily_outlook">Günlük tahmin</string>
+    <string name="no_hours">Saatlik veri yok</string>
+    <string name="precipitation_mm">%1$.1f mm</string>
 </resources>

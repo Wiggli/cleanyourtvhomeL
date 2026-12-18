@@ -71,4 +71,8 @@
     <string name="sky_showers">Buien</string>
     <string name="sky_snow_showers">Sneeuwbuien</string>
     <string name="sky_thunderstorm">Onweer</string>
+    <string name="next_hours">Komende uren</string>
+    <string name="daily_outlook">Dagverwachting</string>
+    <string name="no_hours">Geen uurgegevens beschikbaar</string>
+    <string name="precipitation_mm">%1$.1f mm</string>
 </resources>

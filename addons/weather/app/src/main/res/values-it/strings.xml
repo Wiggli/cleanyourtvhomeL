@@ -69,4 +69,8 @@
     <string name="sky_showers">Rovesci</string>
     <string name="sky_snow_showers">Rovesci di neve</string>
     <string name="sky_thunderstorm">Temporale</string>
+    <string name="next_hours">Prossime ore</string>
+    <string name="daily_outlook">Previsioni giornaliere</string>
+    <string name="no_hours">Dati orari non disponibili</string>
+    <string name="precipitation_mm">%1$.1f mm</string>
 </resources>

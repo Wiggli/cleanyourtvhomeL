@@ -9,7 +9,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.text.format.DateFormat;
-import android.view.LayoutInflater;
+import android.view.Gravity;
+import android.widget.ImageView;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.ArrayAdapter;
@@ -174,47 +177,100 @@ public final class WeatherActivity extends Activity {
         }
 
         LinearLayout days = findViewById(R.id.days);
+        View prior = days.getFocusedChild();
+        Object selected = prior == null ? null : prior.getTag();
         days.removeAllViews();
-        LayoutInflater inflater = getLayoutInflater();
-        // More than three days: the cards share the row, with short day names, so a week fits on screen.
         int count = Math.min(forecastDays, r.days.size());
-        boolean compact = Forecast.compactCards(count,
-                getResources().getConfiguration().screenWidthDp,
-                ((View) days.getParent()).getPaddingStart() + ((View) days.getParent()).getPaddingEnd(),
-                getResources().getDisplayMetrics().density);
-        days.getLayoutParams().width = compact ? LinearLayout.LayoutParams.MATCH_PARENT
-                : LinearLayout.LayoutParams.WRAP_CONTENT;
-        for (int i = 0; i < count; i++) {
-            Forecast.Day d = r.days.get(i);
-            View card = inflater.inflate(R.layout.item_day, days, false);
-            ((TextView) card.findViewById(R.id.dayName)).setText(d.date.getDayOfWeek()
-                    .getDisplayName(compact ? TextStyle.SHORT : TextStyle.FULL, Locale.getDefault()));
-            ((TextView) card.findViewById(R.id.daySky)).setText(Forecast.sky(d.code, true));
-            ((android.widget.ImageView) card.findViewById(R.id.daySymbol)).setImageDrawable(
-                    new WeatherSymbol(d.code, true));
-            TextView high = card.findViewById(R.id.dayHigh);
-            TextView low = card.findViewById(R.id.dayLow);
-            high.setText(getString(R.string.forecast_high, Forecast.degrees(d.maxC, fahrenheit)));
-            low.setText(getString(R.string.forecast_low, Forecast.degrees(d.minC, fahrenheit)));
-            if (compact) {
-                int pad = Math.round(14 * getResources().getDisplayMetrics().density);
-                card.setPadding(pad, pad, pad, pad);
-                TextView sky = card.findViewById(R.id.daySky);
-                sky.setTextSize(16);
-                sky.setSingleLine(false);   // "Partly cloudy" on two lines rather than cut; every card two lines tall
-                sky.setLines(2);
-                high.setTextSize(19);
-                low.setTextSize(18);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lp.setMarginEnd(i < count - 1 ? Math.round(12 * getResources().getDisplayMetrics().density) : 0);
-                card.setLayoutParams(lp);
-            }
-            days.addView(card);
+        TextView period = findViewById(R.id.period);
+        period.setText(R.string.daily_outlook);
+        showHours(r, null);
+        double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+        for (Forecast.Day day : r.days.subList(0, count)) {
+            min = Math.min(min, day.minC);
+            max = Math.max(max, day.maxC);
+        }
+        for (Forecast.Day d : r.days.subList(0, count)) {
+            View row = getLayoutInflater().inflate(R.layout.item_day, days, false);
+            row.setTag(d.date);
+            String name = d.date.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.getDefault());
+            String sky = getString(Forecast.sky(d.code, true));
+            ((TextView) row.findViewById(R.id.dayName)).setText(name);
+            ((ImageView) row.findViewById(R.id.daySymbol)).setImageDrawable(new WeatherSymbol(d.code, true));
+            int high = Forecast.degrees(d.maxC, fahrenheit), low = Forecast.degrees(d.minC, fahrenheit);
+            ((TextView) row.findViewById(R.id.dayHigh)).setText(high + "°");
+            ((TextView) row.findViewById(R.id.dayLow)).setText(low + "°");
+            ((TemperatureRange) row.findViewById(R.id.range)).bind(d, min, max);
+            row.setContentDescription(name + ", " + sky + ", " + getString(R.string.forecast_today_range, high, low));
+            row.setOnFocusChangeListener((v, focused) -> {
+                v.setBackgroundColor(focused ? 0x443fabff : 0);
+                if (focused && lastReport == r) showHours(r, d.date);
+                else if (lastReport == r) showHours(r, null);
+            });
+            row.setOnClickListener(v -> {
+                LinearLayout list = new LinearLayout(this);
+                list.setPadding(dp(18), dp(12), dp(18), dp(20));
+                fillHours(list, Forecast.outlook(r.hours, d.date));
+                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle(name + " · " + sky + " · " + getString(R.string.forecast_today_range, high, low))
+                        .setView(list).setPositiveButton(android.R.string.ok, null).show();
+            });
+            days.addView(row);
+            if (d.date.equals(selected)) row.requestFocus();
         }
 
         showUpdateStatus();
         message.setVisibility(View.GONE);
         content.setVisibility(View.VISIBLE);
+    }
+
+    private int dp(int size) {
+        return Math.round(size * getResources().getDisplayMetrics().density);
+    }
+
+    private void showHours(Forecast.Report report, LocalDate date) {
+        TextView title = findViewById(R.id.outlook);
+        String caption = getString(R.string.next_hours);
+        for (Forecast.Day day : report.days) {
+            if (day.date.equals(date)) {
+                caption = date.format(DateTimeFormatter.ofPattern("EEE d MMM")) + " · "
+                        + getString(Forecast.sky(day.code, true));
+                break;
+            }
+        }
+        title.setText(caption);
+        fillHours(findViewById(R.id.hours), Forecast.outlook(report.hours, date));
+    }
+
+    private void fillHours(LinearLayout list, List<Forecast.Hour> hours) {
+        list.removeAllViews();
+        if (hours.isEmpty()) {
+            reading(list, getString(R.string.no_hours), 15, 0xffc5e4ff);
+            return;
+        }
+        for (Forecast.Hour hour : hours) {
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setMinimumWidth(dp(68));
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            reading(cell, hour.time.toLocalTime().toString(), 14, 0xffcee6fc);
+            ImageView icon = new ImageView(this);
+            icon.setImageDrawable(new WeatherSymbol(hour.code, hour.day));
+            icon.setContentDescription(getString(Forecast.sky(hour.code, hour.day)));
+            cell.addView(icon, dp(36), dp(36));
+            reading(cell, Forecast.degrees(hour.temp, fahrenheit) + "°", 19, 0xffffffff);
+            if (hour.precipitation > 0) {
+                reading(cell, getString(R.string.precipitation_mm, hour.precipitation), 13, 0xff8cddff);
+            }
+            list.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+    }
+
+    private void reading(LinearLayout parent, String value, int size, int colour) {
+        TextView text = new TextView(this);
+        text.setText(value);
+        text.setTextColor(colour);
+        text.setTextSize(size);
+        parent.addView(text);
     }
 
     private void showUpdateStatus() {

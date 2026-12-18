@@ -3,7 +3,7 @@ package io.github.sumyabazar1.weather;
 import static org.junit.Assert.assertEquals;
 
 import org.junit.Test;
-import static org.junit.Assert.assertFalse;
+
 import static org.junit.Assert.assertTrue;
 
 /** The tables that turn Open-Meteo's numbers into words and colours. */
@@ -82,9 +82,16 @@ public class ForecastTest {
         assertEquals(62, Forecast.mph(100));
     }
     @Test
-    public void compactForecastFitsNarrowTvWithoutChangingTheDayCount() {
-        assertTrue(Forecast.compactCards(3, 720, 192, 1.5f));
-        assertFalse(Forecast.compactCards(3, 960, 192, 1.5f));
-        assertTrue(Forecast.compactCards(7, 960, 192, 1.5f));
+    public void hourlyPreviewCrossesMidnightAndUsesLocalDayForSelection() {
+        java.time.LocalDateTime start = java.time.LocalDateTime.parse("2026-12-17T23:00");
+        java.util.List<Forecast.Hour> hours = new java.util.ArrayList<>();
+        for (int i = 0; i < 50; i++) hours.add(new Forecast.Hour(start.plusHours(i), 12, 0, 1, true));
+        assertEquals(start.plusHours(5), Forecast.outlook(hours, null).get(5).time);
+        java.time.LocalDate day = start.toLocalDate().plusDays(1);
+        java.util.List<Forecast.Hour> preview = Forecast.outlook(hours, day);
+        assertEquals(6, preview.size());
+        assertEquals(day.atTime(6, 0), preview.get(0).time);
+        assertEquals(day.atTime(21, 0), preview.get(5).time);
+        assertTrue(Forecast.outlook(hours, day.plusDays(5)).isEmpty());
     }
 }

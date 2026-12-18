@@ -71,4 +71,8 @@
     <string name="sky_showers">Showers</string>
     <string name="sky_snow_showers">Snow showers</string>
     <string name="sky_thunderstorm">Thunderstorm</string>
+    <string name="next_hours">Next hours</string>
+    <string name="daily_outlook">Daily forecast</string>
+    <string name="no_hours">Hourly data unavailable</string>
+    <string name="precipitation_mm">%1$.1f mm</string>
 </resources>

@@ -70,4 +70,8 @@
     <string name="sky_showers">Ливень</string>
     <string name="sky_snow_showers">Ливневый снег</string>
     <string name="sky_thunderstorm">Гроза</string>
+    <string name="next_hours">Ближайшие часы</string>
+    <string name="daily_outlook">Прогноз по дням</string>
+    <string name="no_hours">Почасовой прогноз недоступен</string>
+    <string name="precipitation_mm">%1$.1f мм</string>
 </resources>

@@ -66,9 +66,10 @@ final class Forecast {
         final int aqi;
         final int humidity;
         final int windKmh;
+        final List<Hour> hours;
 
         Report(double tempC, double feelsC, int code, boolean day, double todayHighC, double todayLowC,
-               List<Day> days, int aqi, int humidity, int windKmh) {
+               List<Day> days, int aqi, int humidity, int windKmh, List<Hour> hours) {
             this.tempC = tempC;
             this.feelsC = feelsC;
             this.code = code;
@@ -79,6 +80,7 @@ final class Forecast {
             this.aqi = aqi;
             this.humidity = humidity;
             this.windKmh = windKmh;
+            this.hours = hours;
         }
     }
 
@@ -114,9 +116,54 @@ final class Forecast {
         return out;
     }
 
-    /** Regular tiles use 200 dp plus 16 dp of end spacing each. */
-    static boolean compactCards(int count, int screenWidthDp, int paddingPx, float density) {
-        return count > MIN_DAYS || (screenWidthDp > 0 && count * 216f + paddingPx / density > screenWidthDp);
+    static final class Hour {
+        final java.time.LocalDateTime time;
+        final double temp, precipitation;
+        final int code;
+        final boolean day;
+
+        Hour(java.time.LocalDateTime time, double temp, double precipitation, int code, boolean day) {
+            this.time = time;
+            this.temp = temp;
+            this.precipitation = precipitation;
+            this.code = code;
+            this.day = day;
+        }
+    }
+
+    // Both timestamps use the chosen city's clock, even when the TV is in another zone.
+    private static List<Hour> hours(JSONObject reply, String current) {
+        List<Hour> result = new ArrayList<>();
+        JSONObject data = reply.optJSONObject("hourly");
+        if (data == null) return result;
+        try {
+            JSONArray times = data.getJSONArray("time");
+            JSONArray temps = data.getJSONArray("temperature_2m");
+            JSONArray codes = data.getJSONArray("weather_code");
+            JSONArray amounts = data.getJSONArray("precipitation");
+            JSONArray daylight = data.getJSONArray("is_day");
+            for (int i = 0; i < times.length(); i++) {
+                String time = times.getString(i);
+                if (time.compareTo(current) <= 0 || !Double.isFinite(temps.optDouble(i))
+                        || codes.isNull(i) || daylight.isNull(i)) continue;
+                result.add(new Hour(java.time.LocalDateTime.parse(time), temps.optDouble(i),
+                        amounts.optDouble(i), codes.getInt(i), daylight.getInt(i) == 1));
+            }
+        } catch (JSONException | java.time.DateTimeException ignored) {
+            // A partial hourly feed must not hide current conditions or daily temperatures.
+        }
+        return result;
+    }
+
+    static List<Hour> outlook(List<Hour> hours, LocalDate date) {
+        List<Hour> result = new ArrayList<>();
+        for (Hour hour : hours) {
+            if (date != null && (!date.equals(hour.time.toLocalDate()) || hour.time.getHour() % 3 != 0
+                    || hour.time.getHour() < 6)) continue;
+            result.add(hour);
+            if (result.size() == 6) break;
+        }
+        return result;
     }
 
     /** Days after today to show: the option, kept between {@link #MIN_DAYS} and {@link #MAX_DAYS}. */
@@ -134,6 +181,7 @@ final class Forecast {
         // and Google, had snow falling.
         JSONObject reply = get("https://api.open-meteo.com/v1/forecast?" + where + "&models=icon_seamless"
                 + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,is_day,wind_speed_10m"
+                + "&hourly=temperature_2m,weather_code,is_day,precipitation"
                 + "&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days="
                 + (forecastDays(days) + 1));
         JSONObject current = reply.getJSONObject("current");
@@ -146,7 +194,8 @@ final class Forecast {
                 daily.getJSONArray("temperature_2m_max").optDouble(0),
                 daily.getJSONArray("temperature_2m_min").optDouble(0),
                 days(daily), aqiOrUnknown(where),
-                (int) Math.round(humidity), (int) Math.round(current.optDouble("wind_speed_10m", 0)));
+                (int) Math.round(humidity), (int) Math.round(current.optDouble("wind_speed_10m", 0)),
+                hours(reply, current.optString("time")));
     }
 
     /**
@@ -278,18 +327,18 @@ final class Forecast {
     static Drawable backdrop(int code, boolean day) {
         int[] colours;
         if (code <= 1) {
-            colours = day ? new int[]{0xFF2A6AA8, 0xFF0A1626} : new int[]{0xFF0D1B3E, 0xFF020308};
+            colours = day ? new int[]{0xFF14649F, 0xFF092344} : new int[]{0xFF0D1B3E, 0xFF020308};
         } else if (code == 45 || code == 48) {
             colours = new int[]{0xFF5A6068, 0xFF101113};
         } else if ((code >= 71 && code <= 77) || code == 85 || code == 86) {
-            colours = new int[]{0xFF6F8497, 0xFF101820};
+            colours = new int[]{0xFF405C77, 0xFF101820};
         } else if (code >= 95) {
             colours = new int[]{0xFF2D2140, 0xFF07050C};
         } else if (code >= 51) {
             colours = new int[]{0xFF1E2C3D, 0xFF06090E};
         } else {
-            colours = new int[]{0xFF3B4654, 0xFF0C0F14};
+            colours = new int[]{0xFF305679, 0xFF0B1C32};
         }
-        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colours);
+        return new GradientDrawable(GradientDrawable.Orientation.TL_BR, colours);
     }
 }

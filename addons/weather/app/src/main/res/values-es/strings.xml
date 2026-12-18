@@ -69,4 +69,8 @@
     <string name="sky_showers">Chubascos</string>
     <string name="sky_snow_showers">Chubascos de nieve</string>
     <string name="sky_thunderstorm">Tormenta</string>
+    <string name="next_hours">Próximas horas</string>
+    <string name="daily_outlook">Previsión diaria</string>
+    <string name="no_hours">Datos horarios no disponibles</string>
+    <string name="precipitation_mm">%1$.1f mm</string>
 </resources>
