@@ -1,0 +1,497 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 2f56e62..f81bd96 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -11,7 +11,7 @@ val localProps = Properties().apply {
+     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
+ }
+
+-val allAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
++val allAbis = listOf("armeabi-v7a")
+
+ android {
+     namespace = "io.github.jqssun.airplay"
+@@ -30,24 +30,12 @@ android {
+     }
+
+     defaultConfig {
+-        applicationId = "io.github.jqssun.airplay"
++        applicationId = "com.wiggli.airplay"
+         minSdk = 23
+         targetSdk = 37
+-        versionCode = 36
+-        versionName = "0.0.36"
++        versionCode = 37
++        versionName = "1.0"
+
+-        externalNativeBuild {
+-            cmake {
+-                arguments += "-DANDROID_STL=c++_shared"
+-                arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+-            }
+-        }
+-    }
+-
+-    externalNativeBuild {
+-        cmake {
+-            path = file("src/main/cpp/CMakeLists.txt")
+-        }
+     }
+
+     buildTypes {
+@@ -60,18 +48,6 @@ android {
+             signingConfigs.findByName("release")?.let { signingConfig = it }
+             ndk { abiFilters += allAbis }
+         }
+-        // debuggable build with HWASan (arm64) + UBSan in native code
+-        create("sanitize") {
+-            initWith(getByName("debug"))
+-            matchingFallbacks += "debug"
+-            ndk {
+-                abiFilters.clear()
+-                abiFilters += "arm64-v8a"
+-            }
+-            externalNativeBuild {
+-                cmake { arguments += "-DSANITIZE=ON" }
+-            }
+-        }
+     }
+
+     dependenciesInfo {
+@@ -90,27 +66,6 @@ android {
+     }
+ }
+
+-tasks.register("applyUxplayPatches") {
+-    doLast {
+-        fun git(vararg args: String): String {
+-            val proc = ProcessBuilder("git", "-C", "$projectDir/src/main/cpp/third_party/UxPlay", *args)
+-                .redirectErrorStream(true).start()
+-            val out = proc.inputStream.bufferedReader().readText()
+-            check(proc.waitFor() == 0) { "git ${args.joinToString(" ")} failed:\n$out" }
+-            return out
+-        }
+-        val patches = file("src/main/cpp/patches/UxPlay").listFiles { f -> f.extension == "patch" }!!.sorted()
+-        val touched = patches.flatMap { git("apply", "--numstat", it.path).trim().lines() }
+-            .map { it.substringAfterLast("\t") }.distinct()
+-        git("checkout", "--", *touched.toTypedArray())
+-        patches.forEach { git("apply", "--unidiff-zero", it.path) }
+-    }
+-}
+-
+-tasks.configureEach {
+-    if (name.startsWith("configureCMake")) dependsOn("applyUxplayPatches")
+-}
+-
+ dependencies {
+     implementation(libs.androidx.core.ktx)
+     implementation(libs.androidx.activity.compose)
+diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/Prefs.kt b/app/src/main/kotlin/io/github/jqssun/airplay/Prefs.kt
+index dfa7492..10589b0 100644
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/Prefs.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/Prefs.kt
+@@ -72,12 +72,12 @@ object Prefs {
+
+     fun forced(v: String) = when (v) { ON -> true; OFF -> false; else -> null }
+
+-    val SERVER_NAME = str("server_name", "Android AirPlay", restart = true)
++    val SERVER_NAME = str("server_name", "Living Room TV", restart = true)
+     val SERVER_PORT = int("server_port", 7000, 1..65535, restart = true)
+     val AUTO_START = bool("auto_start", true)
+     val BOOT_AUTO_START = bool("boot_auto_start", true)
+     val RUN_IN_BACKGROUND = bool("run_in_background", true)
+-    val H265 = tri("h265", restart = true)
++    val H265 = str("h265", OFF, restart = true) { it in setOf(AUTO, ON, OFF) }
+     val ENFORCE_SDR = bool("enforce_sdr", true, restart = true)
+     val KEY_ALLOW_FRAME_DROP = bool(MediaFormat.KEY_ALLOW_FRAME_DROP, true, restart = true)
+     val KEY_PRIORITY = bool(MediaFormat.KEY_PRIORITY, true, restart = true)
+@@ -97,8 +97,8 @@ object Prefs {
+     val AAC_ENABLED = bool("aac_enabled", true, restart = true)
+     // on: sender volume drives receiver volume; off: volume = receiver volume x sender volume
+     val SYNC_CLIENT_VOLUME = bool("sync_client_volume", true)
+-    val RESOLUTION = str("resolution", AUTO, restart = true) { it in setOf(AUTO, PORTRAIT, LANDSCAPE) || SIZE.matches(it) }
+-    val MAX_FPS = int("max_fps", 60, 1..Int.MAX_VALUE, restart = true)
++    val RESOLUTION = str("resolution", "1920x1080", restart = true) { it in setOf(AUTO, PORTRAIT, LANDSCAPE) || SIZE.matches(it) }
++    val MAX_FPS = int("max_fps", 30, 1..Int.MAX_VALUE, restart = true)
+     val OVERSCANNED = bool("overscanned", false, restart = true)
+     val REQUIRE_PIN = bool("require_pin", false, restart = true)
+     val ALLOW_NEW_CONN = bool("allow_new_conn", true, restart = true)
+diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt b/app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt
+index 974c5c2..b52a0d7 100644
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/service/AirPlayService.kt
+@@ -343,7 +343,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
+             prefs.changes()
+                 .filter { Prefs.all[it]?.restart == true }
+                 .debounce(SERVER_RESTART_DEBOUNCE_MS)
+-                .collect { _restartServer() }
++                .collect { restartIfRunning() }
+         }
+     }
+
+@@ -524,7 +524,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
+         stopSelf()
+     }
+
+-    private fun _restartServer() {
++    fun restartIfRunning() {
+         if (_serverState.value != ServerState.RUNNING) return
+         _shutdown()
+         _startServer(ensureServiceStarted = false)
+@@ -652,6 +652,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
+     }
+
+     override fun onVideoPlay(location: String, startPositionSeconds: Float) {
++        if (!_videoPlaybackActive.value && shouldLaunchOnConnect()) launchMainActivity()
+         _videoLocation.value = location
+         _videoPlaySeq.value++
+         _videoPollSuppressed = false
+@@ -682,6 +683,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
+         audioRenderer.setFormat(ct, spf)
+         if (!usingScreen) _setPlaying(true)
+         if (!usingScreen && !_audioOnly.value) {
++            if (shouldLaunchOnConnect()) launchMainActivity()
+             // pure music streaming (not screen mirroring audio)
+             _setAudioOnly(true)
+         }
+@@ -694,6 +696,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
+             _videoAspect.value = w / h
+             _videoResolution.value = "${w.toInt()}x${h.toInt()}"
+             videoRenderer.setResolution(w.toInt(), h.toInt())
++            if (!_mirroringActive.value && shouldLaunchOnConnect()) launchMainActivity()
+             _mirroringActive.value = true
+         }
+         log("Video size: ${srcW}x${srcH} -> ${w}x${h}")
+@@ -794,15 +797,19 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
+     }
+
+     override fun onConnectionInit() {
+-        val firstConnection = _connectionCount.value == 0
+         _connectionCount.value++
+         log("Sender connected (${_connectionCount.value})")
+-        if (firstConnection && shouldLaunchOnConnect()) launchMainActivity()
+     }
+
+     override fun onConnectionDestroy() {
+         _connectionCount.value = (_connectionCount.value - 1).coerceAtLeast(0)
+         if (_connectionCount.value == 0) {
++            // Some senders close the transport before the mirror-stop callback arrives.
++            if (_mirroringActive.value) {
++                _mirroringActive.value = false
++                videoRenderer.stopSession()
++            }
++            if (_lastPin != null) clearPin()
+             // clients may drop without POST /stop; must run before the poll-state reset
+             _endVideoPlayback("AirPlay Video stopped (disconnect)")
+             // last client gone: release audio output devices to save power
+@@ -837,6 +844,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
+
+     override fun onDisplayPin(pin: String) {
+         if (_lastPin == pin) return
++        if (shouldLaunchOnConnect()) launchMainActivity()
+         _lastPin = pin
+         pinCallback?.invoke(pin)
+         _updateMediaNotification()
+diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
+index 6918d3e..2793fb3 100644
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
+@@ -117,20 +117,17 @@ fun MainScreen(
+     }
+
+     // fullscreen only once mirroring reports a size: connections rise before the kind is known
+-    var prevMirroringActive by remember { mutableStateOf(false) }
+-    LaunchedEffect(mirroringActive, audioOnly, videoPlaybackActive, pin) {
+-        val justStarted = !prevMirroringActive && mirroringActive
+-        prevMirroringActive = mirroringActive
+-        if (justStarted && !audioOnly && !videoPlaybackActive && autoFullscreen && pin == null) {
++    var entered by remember { mutableStateOf(false) }
++    LaunchedEffect(mirroringActive, audioOnly, videoPlaybackActive, pin, connections, autoFullscreen) {
++        if (!mirroringActive || connections == 0 || audioOnly || videoPlaybackActive) {
++            fullscreen = false
++            entered = false
++        } else if (!entered && autoFullscreen && pin == null) {
++            entered = true
+             fullscreen = true
+         }
+     }
+
+-    // manual fullscreen over the idle preview is deliberate; only undo on disconnect
+-    LaunchedEffect(connections) {
+-        if (connections == 0) fullscreen = false
+-    }
+-
+     // leaving video playback must not fall through to a stale mirroring fullscreen
+     LaunchedEffect(videoPlaybackActive) {
+         if (videoPlaybackActive) fullscreen = false
+@@ -507,7 +504,18 @@ fun MainScreen(
+         if (pin != null) fullscreen = false
+     }
+
+-    if (fullscreen) {
++    // Service discovery can briefly open a connection without sending any media.
++    val idle = isTv() && !mirroringActive && !videoPlaybackActive && !(audioOnly && connections > 0)
++    if (idle && tab != Tab.OVERVIEW) BackHandler { tab = Tab.OVERVIEW }
++    if (idle && tab == Tab.OVERVIEW) {
++        val state by viewModel.serverState.collectAsState()
++        val name by viewModel.pref(Prefs.SERVER_NAME).collectAsState()
++        val network by viewModel.localNetwork.collectAsState()
++        ReceiverHome(state, name, network != LocalNetworkAccess.GRANTED,
++            onSettings = { tab = Tab.SETTINGS }, onLogs = { tab = Tab.LOGS },
++            onRestart = viewModel::restartReceiver, onStart = viewModel::startServer,
++            onStop = viewModel::stopServer, onGrant = onLocalNetwork)
++    } else if (fullscreen) {
+         BackHandler { fullscreen = false }
+         FullscreenVideo(
+             viewModel = viewModel,
+@@ -612,7 +620,7 @@ private fun OverviewContent(
+     val tv = isTv()
+     val startFocus = remember { FocusRequester() }
+     LaunchedEffect(Unit) {
+-        if (tv) startFocus.requestFocus()
++        if (tv) startFocus.requestFocusUntilLanded()
+     }
+
+     Column(modifier = Modifier.fillMaxSize()) {
+diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/PhoneScene.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/PhoneScene.kt
+new file mode 100644
+index 0000000..c109c58
+--- /dev/null
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/PhoneScene.kt
+@@ -0,0 +1,127 @@
++package io.github.jqssun.airplay.ui
++
++import android.animation.ValueAnimator
++import android.content.Context
++import android.graphics.*
++import android.view.View
++
++/** Perspective slices for the metal frame, display glass and the mirroring panel. */
++class PhoneScene(context: Context) : View(context) {
++    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
++    private val camera = Camera()
++    private val poseMatrix = Matrix()
++    private var yaw = -20f
++    private var target = -20f
++    private var receiverName = ""
++    private var ready = false
++    private var animator: ValueAnimator? = null
++
++    fun receiver(name: String, running: Boolean) {
++        if (receiverName == name && running == ready) return
++        receiverName = name
++        ready = running
++        invalidate()
++    }
++
++    fun turn(index: Int) {
++        val end = -20f + 9f * index
++        if (target == end) return
++        target = end
++        animator?.cancel()
++        animator = ValueAnimator.ofFloat(yaw, end).apply {
++            duration = 460
++            addUpdateListener { yaw = it.animatedValue as Float; invalidate() }
++            start()
++        }
++    }
++
++    override fun onDetachedFromWindow() {
++        animator?.cancel()
++        super.onDetachedFromWindow()
++    }
++
++    override fun onDraw(canvas: Canvas) = with(canvas) {
++        save()
++        scale(width/960f,height/540f)
++        translate(710f,265f)
++        p.shader = RadialGradient(0f,5f,315f,0x964387ef.toInt(),0x003669bb,Shader.TileMode.CLAMP)
++        drawCircle(0f,0f,315f,p)
++        p.shader = null
++        p.color = 0x44020c1c
++        drawOval(-121f,211f,118f,225f,p)
++        rotate(7f)
++        fun layer(z: Float) {
++            save()
++            camera.save()
++            camera.setLocation(0f,0f,-13f)
++            camera.rotateY(yaw)
++            camera.translate(0f,0f,z)
++            camera.getMatrix(poseMatrix)
++            camera.restore()
++            concat(poseMatrix)
++        }
++        fun panel(x: Float,y: Float,w: Float,h: Float,r: Float,colour: Long) {
++            p.color = colour.toInt()
++            drawRoundRect(x,y,x+w,y+h,r,r,p)
++        }
++        fun label(text: String, x: Float, y: Float, size: Float, colour: Long = 0xffffffff) {
++            p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
++            p.textSize = size
++            p.color = colour.toInt()
++            drawText(text,x,y,p)
++        }
++        for (z in 17 downTo 0) {
++            layer(z.toFloat())
++            p.shader = LinearGradient(0f,-196f,0f,199f,
++                intArrayOf(0xff63748b.toInt(),0xffe6edf7.toInt(),0xff56647a.toInt(),
++                    0xffc7d7e9.toInt(),0xff47536b.toInt()),null,Shader.TileMode.CLAMP)
++            panel(-99f,-201f,198f,402f,34f,0xffffffff)
++            p.shader = null
++            if (z==9) {
++                panel(-101f,-103f,5f,31f,2f,0xffd0ddeb)
++                panel(-101f,-64f,5f,31f,2f,0xffd0ddeb)
++                panel(96f,-69f,6f,55f,3f,0xffc2cedb)
++            }
++            restore()
++        }
++        layer(-1f)
++        panel(-97f,-199f,194f,398f,33f,0xff02040a)
++        val glass = Path().apply { addRoundRect(RectF(-92f,-194f,92f,194f),29f,29f,Path.Direction.CW) }
++        clipPath(glass)
++        p.shader = LinearGradient(-85f,-180f,75f,180f,intArrayOf(0xff331c66.toInt(),
++            0xff965ff2.toInt(),0xff2e4fee.toInt(),0xff0a1646.toInt()),null,Shader.TileMode.CLAMP)
++        drawPaint(p)
++        for (i in 0..3) {
++            p.shader = RadialGradient(90f,200f,290f-i*39f,
++                intArrayOf(0xff070e2c.toInt(),0xff113297.toInt(),0xff4bacfa.toInt(),0xff87efff.toInt()),
++                floatArrayOf(0f,.82f,.97f,1f),Shader.TileMode.CLAMP)
++            drawCircle(90f,200f,290f-i*39f,p)
++        }
++        p.shader = null
++        panel(-29f,-188f,58f,16f,8f,0xff020407)
++        panel(16f,-183f,5f,5f,3f,0xff11182d)
++        label("9:41",-74f,-177f,10f)
++        for (i in 0..3) panel(45f+i*4,-179f-i,2.7f,3f+i,1f,0xffffffff)
++        panel(64f,-183f,13f,7f,2f,0xffffffff)
++        panel(-29f,183f,58f,3f,2f,0xffffffff)
++        restore()
++        layer(-24f)
++        panel(-122f,-58f,243f,126f,25f,0x3606102e)
++        panel(-122f,-64f,243f,124f,25f,0xf21a2442)
++        panel(-121f,-63f,241f,122f,24f,0xf5233152)
++        p.style = Paint.Style.STROKE
++        p.strokeWidth = 2.2f
++        panel(-101f,-41f,23f,15f,3f,0xfff0f7ff)
++        p.style = Paint.Style.FILL
++        panel(-95f,-35f,25f,17f,3f,0xff233152)
++        p.style = Paint.Style.STROKE
++        panel(-95f,-35f,23f,15f,3f,0xfff0f7ff)
++        p.style = Paint.Style.FILL
++        label("Screen Mirroring",-58f,-25f,16f)
++        panel(-103f,-5f,204f,1f,0f,0x336884ae)
++        label(if (ready) receiverName.take(21) else "AirPlay is off",-98f,33f,15f,0xffa6d9ff)
++        restore()
++        restore()
++        Unit
++    }
++}
+diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/ReceiverHome.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/ReceiverHome.kt
+new file mode 100644
+index 0000000..37318c1
+--- /dev/null
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/ReceiverHome.kt
+@@ -0,0 +1,78 @@
++package io.github.jqssun.airplay.ui
++
++import androidx.compose.foundation.*
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.*
++import androidx.compose.ui.focus.*
++import androidx.compose.ui.graphics.*
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.*
++import androidx.compose.ui.viewinterop.AndroidView
++import io.github.jqssun.airplay.service.AirPlayService.ServerState
++
++@Composable
++fun ReceiverHome(state: ServerState, name: String, grant: Boolean,
++                 onSettings: () -> Unit, onLogs: () -> Unit, onRestart: () -> Unit,
++                 onStart: () -> Unit, onStop: () -> Unit, onGrant: () -> Unit) {
++    val ready = state == ServerState.RUNNING
++    val focus = remember { FocusRequester() }
++    var angle by remember { mutableIntStateOf(0) }
++    var confirmStop by remember { mutableStateOf(false) }
++    LaunchedEffect(Unit) { focus.requestFocusUntilLanded() }
++    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(
++        Color(0xff050910),Color(0xff0c1930),Color(0xff163664))))) {
++        AndroidView(factory = { PhoneScene(it) }, modifier = Modifier.fillMaxSize(),
++            update = { it.turn(angle); it.receiver(name, ready) })
++        Column(Modifier.align(Alignment.CenterStart).padding(start = 62.dp).fillMaxWidth(.56f)) {
++            Row(verticalAlignment = Alignment.CenterVertically) {
++                Box(Modifier.size(9.dp).background(if (ready) Color(0xff63ebaf) else Color(0xffffb762), CircleShape))
++                Spacer(Modifier.width(10.dp))
++                Text(if (ready) "Ready for AirPlay" else if (grant) "Network access required"
++                    else if (state == ServerState.ERROR) "Couldn’t start AirPlay" else "Receiver stopped",
++                    color = Color(0xffc7d9ed), fontSize = 17.sp, fontWeight = FontWeight.Medium)
++            }
++            Spacer(Modifier.height(12.dp))
++            Text(name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 46.sp,
++                lineHeight = 50.sp, letterSpacing = (-1.6).sp, maxLines = 2)
++            Spacer(Modifier.height(26.dp))
++            Text(if (ready) "On your iPhone 18 Pro Max" else "Screen Mirroring",
++                color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
++            Spacer(Modifier.height(9.dp))
++            Text(if (ready) "Swipe down from the top right to open Control Centre. Tap Screen Mirroring and choose this TV."
++                else if (grant) "Allow local network access so your phone can find this TV."
++                else "Start the receiver to make this TV visible to devices on your local network.",
++                color = Color(0xffc0ccdf), fontSize = 18.sp, lineHeight = 26.sp)
++            Spacer(Modifier.height(30.dp))
++            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
++                Control(if (ready) "Settings" else if (grant) "Allow access" else "Start",
++                    Modifier.focusRequester(focus), 0, {angle = it},
++                    if (ready) onSettings else if (grant) onGrant else onStart)
++                if (ready) Control("Restart", Modifier, 1, {angle = it}, onRestart)
++                Control("Logs", Modifier, 2, {angle = it}, onLogs)
++                if (ready) Control("Stop", Modifier, 3, {angle = it}) { confirmStop = true }
++            }
++        }
++    }
++    if (confirmStop) AlertDialog(onDismissRequest = {confirmStop = false},
++        title = { Text("Stop AirPlay?") },
++        text = { Text("This TV will disappear from Screen Mirroring until you start AirPlay again.") },
++        confirmButton = { TextButton(onClick = { confirmStop = false; onStop() }) { Text("Stop") } },
++        dismissButton = { TextButton(onClick = {confirmStop = false}) { Text("Cancel") } })
++}
++
++@Composable
++private fun Control(title: String, modifier: Modifier, index: Int, moved: (Int) -> Unit, action: () -> Unit) {
++    var selected by remember { mutableStateOf(false) }
++    Button(onClick = action, modifier = modifier.height(44.dp).onFocusChanged {
++        selected = it.isFocused
++        if (selected) moved(index)
++    }.border(1.dp, if (selected) Color.White else Color(0x446c8eaf), CircleShape),
++        contentPadding = PaddingValues(horizontal = 17.dp),
++        colors = ButtonDefaults.buttonColors(containerColor = if (selected) Color.White else Color(0xff1a2a41),
++            contentColor = if (selected) Color(0xff091628) else Color.White)) {
++        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
++    }
++}
+diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt b/app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt
+index 581bf69..8f25f93 100644
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt
+@@ -272,6 +272,8 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
+         service?.startServer()
+     }
+
++    fun restartReceiver() { service?.restartIfRunning() }
++
+     fun stopServer() {
+         service?.stopServer()
+     }
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 8d28437..6cbfb3e 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name">AirPlay Server</string>
++    <string name="app_name">AirPlay TV</string>
+
+     <!-- Notification -->
+     <string name="notification_channel">AirPlay Service</string>

@@ -18,7 +18,7 @@ TV_HOST=<luqa-box-ip> tools/theme.sh themes/family-gozo
 
 After ten minutes without remote input on Home, the original launcher shows its built-in ambient clock screensaver. The Gozo photographs continue to rotate on Home, and the system Clock screensaver can be selected separately in Android TV settings. The wallpaper collection is centred and cropped to fill 16:9. Its source files are adapted from Wikimedia Commons and resized to 1920 × 1080. Each is distributed under the stated Creative Commons licence; source links below provide the full attribution and licence terms. The photographers and Wikimedia Commons do not endorse this theme.
 
-For iPhone casting, install the separate [AirPlay Server](https://github.com/jqssun/android-airplay-server) app on the TV, open it, then use Control Centre on the iPhone to choose **Screen Mirroring** and select the TV receiver. It supports screen mirroring, photos, video and audio on Android TV; DRM-protected video is not supported. Both devices need to be on the same local network. The receiver only advertises while its app is open.
+For iPhone casting, open [AirPlay TV](../../fork/airplay-tv/README.md) on the TV. On the same network, open Control Centre on the iPhone, choose **Screen Mirroring** and select **Living Room TV**. DRM-protected video may be unavailable.
 
 ## Wallpaper credits
 
