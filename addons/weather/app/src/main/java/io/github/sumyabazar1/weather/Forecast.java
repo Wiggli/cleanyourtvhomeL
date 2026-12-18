@@ -1,8 +1,5 @@
 package io.github.sumyabazar1.weather;
 
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -28,7 +25,7 @@ final class Forecast {
     static final long REFRESH_MS = 30 * 60_000L;
     static final long RETRY_MS = 5 * 60_000L;
     private static final int TIMEOUT_MS = 8_000;
-    /** Days after today the forecast row can show (options.xml, forecast_days). */
+    /** Days including today the forecast list can show (options.xml, forecast_days). */
     static final int MIN_DAYS = 3, MAX_DAYS = 7;
 
     private Forecast() { }
@@ -58,25 +55,22 @@ final class Forecast {
         /** The WMO code, rain turned into snow where the air is cold enough for it (see {@link #snowIfCold}). */
         final int code;
         final boolean day;
-        final double todayHighC;
-        final double todayLowC;
-        /** The next days, tomorrow first. */
-        final List<Day> days;
+        final java.time.LocalDateTime now;
+        final List<LocalDate> days;
         /** US AQI, or -1 when the air quality read failed. */
         final int aqi;
         final int humidity;
         final int windKmh;
         final List<Hour> hours;
 
-        Report(double tempC, double feelsC, int code, boolean day, double todayHighC, double todayLowC,
-               List<Day> days, int aqi, int humidity, int windKmh, List<Hour> hours) {
+        Report(double tempC, double feelsC, int code, boolean day, java.time.LocalDateTime now,
+               int count, int aqi, int humidity, int windKmh, List<Hour> hours) {
             this.tempC = tempC;
             this.feelsC = feelsC;
             this.code = code;
             this.day = day;
-            this.todayHighC = todayHighC;
-            this.todayLowC = todayLowC;
-            this.days = days;
+            this.now = now;
+            this.days = dates(now.toLocalDate(), count);
             this.aqi = aqi;
             this.humidity = humidity;
             this.windKmh = windKmh;
@@ -84,19 +78,16 @@ final class Forecast {
         }
     }
 
-    /** One forecast day: its date, the WMO code and the high and low in degrees Celsius as read. */
-    static final class Day {
-        final LocalDate date;
-        final int code;
-        final double maxC;
-        final double minC;
+    static List<LocalDate> dates(LocalDate today, int count) {
+        List<LocalDate> result = new ArrayList<>();
+        for (int i = 0; i < forecastDays(count); i++) result.add(today.plusDays(i));
+        return result;
+    }
 
-        Day(LocalDate date, int code, double maxC, double minC) {
-            this.date = date;
-            this.code = code;
-            this.maxC = maxC;
-            this.minC = minC;
-        }
+    static Hour at(List<Hour> hours, LocalDate date, int hour) {
+        java.time.LocalDateTime target = date.atTime(hour, 0);
+        for (Hour point : hours) if (point.time.equals(target)) return point;
+        return null;
     }
 
     /** Up to five places matching what was typed, best match first. Empty when nothing matches. */
@@ -144,13 +135,13 @@ final class Forecast {
             JSONArray daylight = data.getJSONArray("is_day");
             for (int i = 0; i < times.length(); i++) {
                 String time = times.getString(i);
-                if (time.compareTo(current) <= 0 || !Double.isFinite(temps.optDouble(i))
+                if (time.compareTo(current) < 0 || !Double.isFinite(temps.optDouble(i))
                         || codes.isNull(i) || daylight.isNull(i)) continue;
                 result.add(new Hour(java.time.LocalDateTime.parse(time), temps.optDouble(i),
                         amounts.optDouble(i), codes.getInt(i), daylight.getInt(i) == 1));
             }
         } catch (JSONException | java.time.DateTimeException ignored) {
-            // A partial hourly feed must not hide current conditions or daily temperatures.
+            // A partial hourly feed must not hide current conditions.
         }
         return result;
     }
@@ -163,16 +154,22 @@ final class Forecast {
             result.add(hour);
             if (result.size() == 6) break;
         }
+        // Late evening may still have 22:00 and 23:00 even after the last regular slot.
+        if (date != null && result.isEmpty()) {
+            for (Hour hour : hours) {
+                if (date.equals(hour.time.toLocalDate()) && hour.time.getHour() > 21) result.add(hour);
+            }
+        }
         return result;
     }
 
-    /** Days after today to show: the option, kept between {@link #MIN_DAYS} and {@link #MAX_DAYS}. */
+    /** Days including today to show: the option, kept between {@link #MIN_DAYS} and {@link #MAX_DAYS}. */
     static int forecastDays(int wanted) {
         return Math.max(MIN_DAYS, Math.min(MAX_DAYS, wanted));
     }
 
     /**
-     * The weather and air quality at a place, with this many days after today. The air quality is a separate
+     * The weather and air quality at a place, with this many days including today. The air quality is a separate
      * service: if it fails, aqi is -1.
      */
     static Report fetch(double latitude, double longitude, int days) throws IOException, JSONException {
@@ -182,18 +179,14 @@ final class Forecast {
         JSONObject reply = get("https://api.open-meteo.com/v1/forecast?" + where + "&models=icon_seamless"
                 + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,is_day,wind_speed_10m"
                 + "&hourly=temperature_2m,weather_code,is_day,precipitation"
-                + "&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days="
-                + (forecastDays(days) + 1));
+                + "&timezone=auto&forecast_days=" + forecastDays(days));
         JSONObject current = reply.getJSONObject("current");
         double temp = current.getDouble("temperature_2m");
         double humidity = current.getDouble("relative_humidity_2m");
         int code = snowIfCold(current.getInt("weather_code"), temp, humidity);
-        JSONObject daily = reply.getJSONObject("daily");
         return new Report(temp, current.getDouble("apparent_temperature"),
-                code, current.getInt("is_day") == 1,
-                daily.getJSONArray("temperature_2m_max").optDouble(0),
-                daily.getJSONArray("temperature_2m_min").optDouble(0),
-                days(daily), aqiOrUnknown(where),
+                code, current.getInt("is_day") == 1, java.time.LocalDateTime.parse(current.getString("time")),
+                days, aqiOrUnknown(where),
                 (int) Math.round(humidity), (int) Math.round(current.optDouble("wind_speed_10m", 0)),
                 hours(reply, current.optString("time")));
     }
@@ -218,24 +211,6 @@ final class Forecast {
     static double wetBulb(double t, double rh) {
         return t * Math.atan(0.151977 * Math.sqrt(rh + 8.313659)) + Math.atan(t + rh) - Math.atan(rh - 1.676331)
                 + 0.00391838 * Math.pow(rh, 1.5) * Math.atan(0.023101 * rh) - 4.686035;
-    }
-
-    /** Tomorrow and the days after it; today (index 0) is the current reading. */
-    private static List<Day> days(JSONObject daily) throws JSONException {
-        JSONArray dates = daily.getJSONArray("time");
-        JSONArray codes = daily.getJSONArray("weather_code");
-        JSONArray max = daily.getJSONArray("temperature_2m_max");
-        JSONArray min = daily.getJSONArray("temperature_2m_min");
-        List<Day> out = new ArrayList<>();
-        for (int i = 1; i < dates.length(); i++) {
-            // With forecast_days 7 the last day can come back without values: stop there instead of failing the page.
-            if (codes.isNull(i) || max.isNull(i) || min.isNull(i)) break;
-            // A day whose high stays near freezing gets the same rain-to-snow correction, with the high and
-            // saturated air, which is the warm end of the day's precipitation.
-            out.add(new Day(LocalDate.parse(dates.getString(i)), snowIfCold(codes.getInt(i), max.getDouble(i), 100),
-                    max.getDouble(i), min.getDouble(i)));
-        }
-        return out;
     }
 
     private static int aqiOrUnknown(String where) {
@@ -321,24 +296,5 @@ final class Forecast {
     /** Dark text on the yellow band, white on the others. */
     static int aqiTextColour(int aqi) {
         return aqiBand(aqi) == 1 ? 0xFF1A1A1A : 0xFFFFFFFF;
-    }
-
-    /** A full-screen gradient in the weather's colours, dark at the bottom. */
-    static Drawable backdrop(int code, boolean day) {
-        int[] colours;
-        if (code <= 1) {
-            colours = day ? new int[]{0xFF14649F, 0xFF092344} : new int[]{0xFF0D1B3E, 0xFF020308};
-        } else if (code == 45 || code == 48) {
-            colours = new int[]{0xFF5A6068, 0xFF101113};
-        } else if ((code >= 71 && code <= 77) || code == 85 || code == 86) {
-            colours = new int[]{0xFF405C77, 0xFF101820};
-        } else if (code >= 95) {
-            colours = new int[]{0xFF2D2140, 0xFF07050C};
-        } else if (code >= 51) {
-            colours = new int[]{0xFF1E2C3D, 0xFF06090E};
-        } else {
-            colours = new int[]{0xFF305679, 0xFF0B1C32};
-        }
-        return new GradientDrawable(GradientDrawable.Orientation.TL_BR, colours);
     }
 }

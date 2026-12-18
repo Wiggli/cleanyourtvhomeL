@@ -94,4 +94,23 @@ public class ForecastTest {
         assertEquals(day.atTime(21, 0), preview.get(5).time);
         assertTrue(Forecast.outlook(hours, day.plusDays(5)).isEmpty());
     }
+
+    @Test
+    public void fridayIsFirstAndTheForecastSpansOneWeek() {
+        java.time.LocalDate friday = java.time.LocalDate.parse("2026-12-18");
+        java.util.List<java.time.LocalDate> week = Forecast.dates(friday, 7);
+        assertEquals(friday, week.get(0));
+        assertEquals(friday.plusDays(6), week.get(6));
+        assertEquals(7, week.size());
+    }
+
+    @Test
+    public void periodsNeverBorrowAnotherDaysReading() {
+        java.time.LocalDate date = java.time.LocalDate.parse("2026-12-18");
+        Forecast.Hour evening = new Forecast.Hour(date.atTime(21, 0), 16, 0, 1, false);
+        java.util.List<Forecast.Hour> readings = java.util.Collections.singletonList(evening);
+        assertEquals(evening, Forecast.at(readings, date, 21));
+        assertEquals(null, Forecast.at(readings, date, 9));
+        assertEquals(null, Forecast.at(readings, date.plusDays(1), 21));
+    }
 }

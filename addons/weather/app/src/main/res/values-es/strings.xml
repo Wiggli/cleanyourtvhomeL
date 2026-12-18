@@ -8,7 +8,6 @@
     <string name="wind_mph">Viento %1$d mph</string>
     <string name="other_unit_c">%1$d°C</string>
     <string name="other_unit_f">%1$d°F</string>
-    <string name="high_low">%1$d° / %2$d°</string>
     <string name="aqi_line">Calidad del aire %1$d · %2$s</string>
     <string name="updated">Actualizado %1$s · Open-Meteo</string>
     <string name="updated_stale">Última actualización: %1$s · No se pudo actualizar</string>
@@ -70,7 +69,14 @@
     <string name="sky_snow_showers">Chubascos de nieve</string>
     <string name="sky_thunderstorm">Tormenta</string>
     <string name="next_hours">Próximas horas</string>
-    <string name="daily_outlook">Previsión diaria</string>
+    <string name="daily_outlook">Día</string>
     <string name="no_hours">Datos horarios no disponibles</string>
     <string name="precipitation_mm">%1$.1f mm</string>
+    <string name="today">Hoy</string>
+    <string name="morning">Mañana</string>
+    <string name="afternoon">Tarde</string>
+    <string name="evening">Noche</string>
+    <string name="past">Pasado</string>
+    <string name="dry">Sin lluvia en las próximas 6 horas</string>
+    <string name="wet_at">%1$s hacia las %2$s</string>
 </resources>

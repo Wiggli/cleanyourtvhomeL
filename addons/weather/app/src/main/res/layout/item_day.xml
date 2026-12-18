@@ -5,20 +5,15 @@
     android:layout_weight="1"
     android:gravity="center_vertical"
     android:focusable="true"
-    android:paddingHorizontal="10dp">
+    android:paddingHorizontal="6dp">
 
-    <TextView android:id="@+id/dayName" android:layout_width="0dp" android:layout_weight="1"
-        android:layout_height="wrap_content" android:textSize="17sp" android:textColor="#FFFFFF"
-        android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end" />
-    <ImageView android:id="@+id/daySymbol" android:layout_width="34dp"
-        android:layout_height="34dp" android:importantForAccessibility="no" />
-    <TextView android:id="@+id/dayLow" android:layout_width="50dp"
-        android:layout_height="wrap_content" android:textSize="17sp" android:gravity="end"
-        android:textColor="#C5E4FF" />
-    <io.github.sumyabazar1.weather.TemperatureRange android:id="@+id/range"
-        android:layout_width="0dp" android:layout_height="8dp" android:layout_weight="1"
-        android:layout_marginHorizontal="10dp" />
-    <TextView android:id="@+id/dayHigh" android:layout_width="45dp"
-        android:layout_height="wrap_content" android:textSize="18sp"
-        android:fontFamily="sans-serif-medium" android:textColor="#FFFFFF" />
+    <LinearLayout android:layout_width="0dp" android:layout_weight="1.25"
+        android:layout_height="wrap_content" android:orientation="vertical">
+        <TextView android:id="@+id/dayName" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textSize="16sp" android:textColor="#FFFFFF"
+            android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/dayDate" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textSize="13sp" android:textColor="#C5E4FF"
+            android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
 </LinearLayout>

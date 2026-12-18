@@ -8,10 +8,6 @@
     <string name="wind_mph">Wind %1$d mph</string>
     <string name="other_unit_c">%1$d°C</string>
     <string name="other_unit_f">%1$d°F</string>
-    <string name="high_low">%1$d° / %2$d°</string>
-    <string name="forecast_high">High %1$d°</string>
-    <string name="forecast_low">Low %1$d°</string>
-    <string name="forecast_today_range">High %1$d° · Low %2$d°</string>
     <string name="aqi_line">Air quality %1$d · %2$s</string>
     <string name="updated">Updated %1$s · Open-Meteo</string>
     <string name="updated_stale">Last updated %1$s · Refresh failed</string>
@@ -72,7 +68,14 @@
     <string name="sky_snow_showers">Snow showers</string>
     <string name="sky_thunderstorm">Thunderstorm</string>
     <string name="next_hours">Next hours</string>
-    <string name="daily_outlook">Daily forecast</string>
+    <string name="daily_outlook">Day</string>
     <string name="no_hours">Hourly data unavailable</string>
     <string name="precipitation_mm">%1$.1f mm</string>
+    <string name="today">Today</string>
+    <string name="morning">Morning</string>
+    <string name="afternoon">Afternoon</string>
+    <string name="evening">Evening</string>
+    <string name="past">Past</string>
+    <string name="dry">Dry for the next 6 hours</string>
+    <string name="wet_at">%1$s around %2$s</string>
 </resources>

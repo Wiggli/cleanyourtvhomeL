@@ -25,7 +25,6 @@
     <string name="wind_mph">Rüzgar %1$d mph</string>
     <string name="other_unit_c">%1$d°C</string>
     <string name="other_unit_f">%1$d°F</string>
-    <string name="high_low">%1$d° / %2$d°</string>
     <string name="aqi_line">Hava kalitesi %1$d · %2$s</string>
     <string name="updated">Güncelleme %1$s · Open-Meteo</string>
     <string name="updated_stale">Son güncelleme: %1$s · Yenileme başarısız</string>
@@ -69,7 +68,14 @@
     <string name="sky_snow_showers">Sağanak kar</string>
     <string name="sky_thunderstorm">Gök gürültülü sağanak</string>
     <string name="next_hours">Önümüzdeki saatler</string>
-    <string name="daily_outlook">Günlük tahmin</string>
+    <string name="daily_outlook">Gün</string>
     <string name="no_hours">Saatlik veri yok</string>
     <string name="precipitation_mm">%1$.1f mm</string>
+    <string name="today">Bugün</string>
+    <string name="morning">Sabah</string>
+    <string name="afternoon">Öğleden sonra</string>
+    <string name="evening">Akşam</string>
+    <string name="past">Geçti</string>
+    <string name="dry">Önümüzdeki 6 saat yağışsız</string>
+    <string name="wet_at">%2$s civarı %1$s</string>
 </resources>

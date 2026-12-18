@@ -24,7 +24,6 @@
     <string name="wind_mph">바람 %1$d mph</string>
     <string name="other_unit_c">%1$d°C</string>
     <string name="other_unit_f">%1$d°F</string>
-    <string name="high_low">%1$d° / %2$d°</string>
     <string name="aqi_line">대기질 %1$d · %2$s</string>
     <string name="updated">%1$s 업데이트 · Open-Meteo</string>
     <string name="updated_stale">마지막 업데이트 %1$s · 새로고침 실패</string>
@@ -68,7 +67,14 @@
     <string name="sky_snow_showers">소낙눈</string>
     <string name="sky_thunderstorm">뇌우</string>
     <string name="next_hours">시간별 예보</string>
-    <string name="daily_outlook">일별 예보</string>
+    <string name="daily_outlook">요일</string>
     <string name="no_hours">시간별 데이터 없음</string>
     <string name="precipitation_mm">%1$.1f mm</string>
+    <string name="today">오늘</string>
+    <string name="morning">아침</string>
+    <string name="afternoon">오후</string>
+    <string name="evening">저녁</string>
+    <string name="past">지난 시간</string>
+    <string name="dry">앞으로 6시간 동안 강수 없음</string>
+    <string name="wet_at">%2$s경 %1$s</string>
 </resources>

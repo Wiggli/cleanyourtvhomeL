@@ -63,7 +63,14 @@
     <string name="sky_snow_showers">Schneeschauer</string>
     <string name="sky_thunderstorm">Gewitter</string>
     <string name="next_hours">Nächste Stunden</string>
-    <string name="daily_outlook">Tagesvorhersage</string>
+    <string name="daily_outlook">Tag</string>
     <string name="no_hours">Keine stündlichen Daten</string>
     <string name="precipitation_mm">%1$.1f mm</string>
+    <string name="today">Heute</string>
+    <string name="morning">Morgens</string>
+    <string name="afternoon">Nachmittags</string>
+    <string name="evening">Abends</string>
+    <string name="past">Vorbei</string>
+    <string name="dry">Die nächsten 6 Stunden trocken</string>
+    <string name="wet_at">%1$s gegen %2$s</string>
 </resources>

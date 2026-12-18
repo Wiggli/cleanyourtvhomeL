@@ -8,10 +8,6 @@
     <string name="wind_mph">Wind %1$d mph</string>
     <string name="other_unit_c">%1$d°C</string>
     <string name="other_unit_f">%1$d°F</string>
-    <string name="high_low">%1$d° / %2$d°</string>
-    <string name="forecast_high">Hoog %1$d°</string>
-    <string name="forecast_low">Laag %1$d°</string>
-    <string name="forecast_today_range">Hoog %1$d° · Laag %2$d°</string>
     <string name="aqi_line">Luchtkwaliteit %1$d · %2$s</string>
     <string name="updated">Bijgewerkt %1$s · Open-Meteo</string>
     <string name="updated_stale">Laatst bijgewerkt om %1$s · Bijwerken mislukt</string>
@@ -72,7 +68,14 @@
     <string name="sky_snow_showers">Sneeuwbuien</string>
     <string name="sky_thunderstorm">Onweer</string>
     <string name="next_hours">Komende uren</string>
-    <string name="daily_outlook">Dagverwachting</string>
+    <string name="daily_outlook">Dag</string>
     <string name="no_hours">Geen uurgegevens beschikbaar</string>
     <string name="precipitation_mm">%1$.1f mm</string>
+    <string name="today">Vandaag</string>
+    <string name="morning">Ochtend</string>
+    <string name="afternoon">Middag</string>
+    <string name="evening">Avond</string>
+    <string name="past">Voorbij</string>
+    <string name="dry">Komende 6 uur droog</string>
+    <string name="wet_at">%1$s rond %2$s</string>
 </resources>

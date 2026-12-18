@@ -26,7 +26,6 @@
     <string name="wind_mph">Vento %1$d mph</string>
     <string name="other_unit_c">%1$d°C</string>
     <string name="other_unit_f">%1$d°F</string>
-    <string name="high_low">%1$d° / %2$d°</string>
     <string name="aqi_line">Qualità dell\'aria %1$d · %2$s</string>
     <string name="updated">Aggiornato %1$s · Open-Meteo</string>
     <string name="updated_stale">Ultimo aggiornamento: %1$s · Aggiornamento non riuscito</string>
@@ -70,7 +69,14 @@
     <string name="sky_snow_showers">Rovesci di neve</string>
     <string name="sky_thunderstorm">Temporale</string>
     <string name="next_hours">Prossime ore</string>
-    <string name="daily_outlook">Previsioni giornaliere</string>
+    <string name="daily_outlook">Giorno</string>
     <string name="no_hours">Dati orari non disponibili</string>
     <string name="precipitation_mm">%1$.1f mm</string>
+    <string name="today">Oggi</string>
+    <string name="morning">Mattina</string>
+    <string name="afternoon">Pomeriggio</string>
+    <string name="evening">Sera</string>
+    <string name="past">Passato</string>
+    <string name="dry">Asciutto nelle prossime 6 ore</string>
+    <string name="wet_at">%1$s verso le %2$s</string>
 </resources>

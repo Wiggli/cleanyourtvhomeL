@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Full screen on a 1080p TV (960 x 540 dp). The background gradient follows the weather (Forecast.backdrop). -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#FF0C0F14">
 
+    <io.github.sumyabazar1.weather.WeatherSky
+        android:id="@+id/weatherSky" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:importantForAccessibility="no" />
+
     <LinearLayout
+        android:baselineAligned="false"
         android:id="@+id/content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -16,9 +20,9 @@
         android:paddingBottom="92dp"
         android:visibility="invisible">
 
-        <LinearLayout android:layout_width="0dp" android:layout_weight="1.12"
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="match_parent" android:orientation="vertical"
-            android:paddingEnd="30dp">
+            android:paddingEnd="16dp">
             <TextView android:id="@+id/place" android:layout_width="wrap_content"
                 android:layout_height="wrap_content" android:textSize="28sp"
                 android:textColor="#FFFFFF" android:maxLines="1" android:ellipsize="end" android:fontFamily="sans-serif-medium" />
@@ -34,7 +38,7 @@
             <TextView android:id="@+id/sky" android:layout_width="wrap_content"
                 android:layout_height="wrap_content" android:textSize="24sp"
                 android:textColor="#FFFFFF" android:fontFamily="sans-serif-medium" />
-            <TextView android:id="@+id/todayRange" android:layout_width="wrap_content"
+            <TextView android:id="@+id/summary" android:layout_width="wrap_content"
                 android:layout_height="wrap_content" android:textSize="17sp"
                 android:textColor="#D1E9FF" android:layout_marginTop="4dp" />
             <TextView android:id="@+id/feels" android:layout_width="wrap_content"
@@ -54,9 +58,15 @@
         <LinearLayout android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="match_parent" android:orientation="vertical"
             android:background="@drawable/day_card" android:padding="12dp">
-            <TextView android:id="@+id/period" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:textSize="18sp"
-                android:textColor="#FFFFFF" android:layout_marginStart="10dp" android:layout_marginBottom="6dp" android:fontFamily="sans-serif-medium" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="52dp"
+                android:gravity="center_vertical" android:paddingHorizontal="6dp">
+                <TextView android:layout_width="0dp" android:layout_weight="1.25"
+                    android:layout_height="wrap_content" android:text="@string/daily_outlook"
+                    android:textColor="#FFFFFF" android:textSize="17sp" android:fontFamily="sans-serif-medium" />
+                <TextView android:id="@+id/morning" style="@style/TimeHeading" />
+                <TextView android:id="@+id/afternoon" style="@style/TimeHeading" />
+                <TextView android:id="@+id/evening" style="@style/TimeHeading" />
+            </LinearLayout>
             <LinearLayout android:id="@+id/days" android:layout_width="match_parent"
                 android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" />
         </LinearLayout>

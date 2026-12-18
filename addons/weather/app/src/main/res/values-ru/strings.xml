@@ -8,7 +8,6 @@
     <string name="wind_mph">Ветер %1$d миль/ч</string>
     <string name="other_unit_c">%1$d°C</string>
     <string name="other_unit_f">%1$d°F</string>
-    <string name="high_low">%1$d° / %2$d°</string>
     <string name="aqi_line">Качество воздуха %1$d · %2$s</string>
     <string name="updated">Обновлено %1$s · Open-Meteo</string>
     <string name="updated_stale">Последнее обновление: %1$s · Не удалось обновить</string>
@@ -71,7 +70,14 @@
     <string name="sky_snow_showers">Ливневый снег</string>
     <string name="sky_thunderstorm">Гроза</string>
     <string name="next_hours">Ближайшие часы</string>
-    <string name="daily_outlook">Прогноз по дням</string>
+    <string name="daily_outlook">День</string>
     <string name="no_hours">Почасовой прогноз недоступен</string>
     <string name="precipitation_mm">%1$.1f мм</string>
+    <string name="today">Сегодня</string>
+    <string name="morning">Утро</string>
+    <string name="afternoon">День</string>
+    <string name="evening">Вечер</string>
+    <string name="past">Прошло</string>
+    <string name="dry">Без осадков в ближайшие 6 часов</string>
+    <string name="wet_at">%1$s около %2$s</string>
 </resources>
