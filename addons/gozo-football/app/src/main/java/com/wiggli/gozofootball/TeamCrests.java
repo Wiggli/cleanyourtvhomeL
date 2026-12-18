@@ -22,7 +22,7 @@ final class TeamCrests {
             connection.setReadTimeout(3000);
             if (connection.getResponseCode() != 200) return null;
             BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inSampleSize = 4;
+            options.inSampleSize = id > 0 ? 1 : 4;
             try (InputStream body = connection.getInputStream()) {
                 return BitmapFactory.decodeStream(body, null, options);
             }

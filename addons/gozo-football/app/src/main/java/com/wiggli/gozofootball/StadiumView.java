@@ -13,8 +13,35 @@ final class StadiumView extends FrameLayout {
     private final View lights;
     private final ObjectAnimator sweep;
     private final java.util.Random random = new java.util.Random();
-    private final android.util.LruCache<Bitmap, Integer> colours = new android.util.LruCache<>(32);
+    private final java.util.WeakHashMap<Bitmap, Integer> colours = new java.util.WeakHashMap<>();
     private Bitmap home, away;
+    private boolean details;
+    private final RectF target = new RectF();
+    private final RectF homeZone = new RectF(343, 10, 455, 122);
+    private final RectF awayZone = new RectF(462, 10, 574, 122);
+
+    void headerSpace(float start, float end, float height) {
+        float size = Math.min(height - 8, (end - start - 20) / 2);
+        if (size <= 0) return;
+        float mid = (start + end)/2;
+        float y = (height-size)/2;
+        homeZone.set(mid-5-size, y, mid-5, y+size);
+        awayZone.set(mid+5, y, mid+5+size, y+size);
+        invalidate();
+    }
+
+    void details(boolean active) {
+        details = active;
+        invalidate();
+    }
+
+    private void drawBadge(Canvas canvas, Bitmap bitmap, RectF zone) {
+        if (bitmap == null) return;
+        float scale = Math.min(zone.width() / bitmap.getWidth(), zone.height() / bitmap.getHeight());
+        float w = bitmap.getWidth() * scale / 2f, h = bitmap.getHeight() * scale / 2f;
+        target.set(zone.centerX()-w, zone.centerY()-h, zone.centerX()+w, zone.centerY()+h);
+        canvas.drawBitmap(bitmap, null, target, p);
+    }
     private int left = 0xff1879b6, right = 0xff4b67c5;
 
     StadiumView(Context context) {
@@ -52,7 +79,7 @@ final class StadiumView extends FrameLayout {
         float[] hsv = new float[3];
         int[] votes = new int[24];
         int best = 0;
-        for (int y=0;y<badge.getHeight();y+=4) for (int x=0;x<badge.getWidth();x+=4) {
+        for (int y=0;y<badge.getHeight();y+=Math.max(4,badge.getHeight()/36)) for (int x=0;x<badge.getWidth();x+=Math.max(4,badge.getWidth()/36)) {
             int pixel = badge.getPixel(x,y);
             if (Color.alpha(pixel)<180) continue;
             Color.colorToHSV(pixel,hsv);
@@ -95,10 +122,14 @@ final class StadiumView extends FrameLayout {
         p.setStyle(Paint.Style.FILL);
         wash(c,65,20,620,left,113);
         wash(c,905,96,545,right,112);
-        p.setAlpha(31);
-        if (home!=null) c.drawBitmap(home,null,new RectF(-22,-55,218,185),p);
-        if (away!=null) c.drawBitmap(away,null,new RectF(742,-55,982,185),p);
-        p.setAlpha(255);
+        if (!details) {
+            p.setAlpha(168);
+            if (away == null) c.translate((awayZone.centerX()-homeZone.centerX())/2,0);
+            drawBadge(c, home, homeZone);
+            if (away == null) c.translate((homeZone.centerX()-awayZone.centerX())/2,0);
+            drawBadge(c, away, awayZone);
+            p.setAlpha(255);
+        }
         random.setSeed(512);
         for (int tier=0;tier<3;tier++) {
             for (int x=0;x<960;x+=4) {

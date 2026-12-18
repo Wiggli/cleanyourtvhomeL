@@ -61,7 +61,17 @@ public final class MatchdayActivity extends Activity {
     private final ExecutorService images = Executors.newFixedThreadPool(3);
     private final LruCache<Integer, Bitmap> crests = new LruCache<>(64);
     private final Map<Integer, List<WeakReference<ImageView>>> crestRequests = new HashMap<>();
-    private final Set<Integer> unavailableCrests = new HashSet<>();
+    private final Map<Integer, Long> crestRetry = new HashMap<>();
+    private final LruCache<Integer, Bitmap> artwork = new LruCache<Integer, Bitmap>(9 * 1024 * 1024) {
+        @Override protected int sizeOf(Integer id, Bitmap bitmap) { return bitmap.getByteCount(); }
+    };
+    private final Set<Integer> artworkPending = new HashSet<>();
+    private GradientDrawable teamBanner;
+    private final Runnable requestArtwork = this::fetchActiveBadges;
+    private void fetchActiveBadges() {
+        requestLargeBadge(homeBadge);
+        requestLargeBadge(awayBadge);
+    }
     private final Handler clock = new Handler(Looper.getMainLooper());
     private final Runnable liveTick = new Runnable() {
         @Override public void run() {
@@ -117,6 +127,7 @@ public final class MatchdayActivity extends Activity {
         LinearLayout body = row();
         body.setGravity(Gravity.TOP);
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+        controls.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> positionBadges());
         sidebarScroll = new ScrollView(this);
         sidebarScroll.setFocusable(false);
         sidebar = column();
@@ -154,6 +165,7 @@ public final class MatchdayActivity extends Activity {
     @Override protected void onDestroy() {
         cancelRequests();
         feed.shutdownNow();
+        clock.removeCallbacks(requestArtwork);
         images.shutdownNow();
         super.onDestroy();
     }
@@ -331,7 +343,26 @@ public final class MatchdayActivity extends Activity {
         return ids;
     }
 
+    private void positionBadges() {
+        if (page == Page.DETAILS || controls.getChildCount() == 0 || stadium.getWidth() == 0) return;
+        LinearLayout tabs = (LinearLayout) controls.getChildAt(0);
+        if (tabs.getChildCount() < 2) return;
+        float unit = 960f / stadium.getWidth();
+        float start = 205;
+        float end = (controls.getLeft() + tabs.getChildAt(1).getLeft()) * unit;
+        if (page == Page.MATCHES && controls.getChildCount() > 1) {
+            LinearLayout dates = (LinearLayout) controls.getChildAt(1);
+            View gap = dates.findViewWithTag("badge-space");
+            if (gap != null) {
+                start = (controls.getLeft() + gap.getLeft()) * unit;
+                end = Math.min(end, (controls.getLeft() + gap.getRight()) * unit);
+            }
+        }
+        stadium.headerSpace(start, end, controls.getBottom() * 540f / stadium.getHeight());
+    }
+
     private void header() {
+        stadium.details(page == Page.DETAILS);
         controls.removeAllViews();
         LinearLayout tabs = row();
         tabs.setPadding(0, 0, 0, dp(page == Page.MATCHES ? 4 : 9));
@@ -374,7 +405,10 @@ public final class MatchdayActivity extends Activity {
             calendar.setContentDescription("Choose date, " + MatchdayHeader.date(date, LocalDate.now()));
             button(days, "›", false, () -> selectDay(date.plusDays(1))).setContentDescription("Next day");
             if (!date.equals(LocalDate.now())) button(days, "Today", false, () -> selectDay(LocalDate.now()));
-            days.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+            View gap = new View(this);
+            gap.setTag("badge-space");
+            gap.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> positionBadges());
+            days.addView(gap, new LinearLayout.LayoutParams(0, 1, 1));
             for (MatchFilter choice : MatchFilter.values()) {
                 button(days, choice.label, choice == filter, () -> {
                     filter = choice;
@@ -518,6 +552,7 @@ public final class MatchdayActivity extends Activity {
         TextView nextDate = label("Next fixtures   ·   " + DAY.format(next), 18, ACCENT, true);
         nextDate.setPadding(0, dp(4), 0, dp(8));
         pinned.addView(nextDate);
+        lightTeams(fixtures.get(0).homeId, fixtures.get(0).awayId);
         for (MatchdayFeed.Game game : fixtures) matchdayFixture(game, isFavourite(game));
     }
 
@@ -621,6 +656,7 @@ public final class MatchdayActivity extends Activity {
         addFixed(labels, centred("Time / score", 15, MUTED), 142);
         addWeighted(labels, centred("Away", 15, MUTED));
         content.addView(labels);
+        lightTeams(visible.get(0).homeId, visible.get(0).awayId);
         for (MatchdayFeed.Game game : visible) matchdayFixture(game, isFavourite(game));
     }
 
@@ -878,12 +914,13 @@ public final class MatchdayActivity extends Activity {
                 selectedGame.score, selectedGame.status, selectedGame.kickoffTbd);
         LinearLayout hero = row();
         hero.setGravity(Gravity.CENTER_VERTICAL);
-        hero.setPadding(dp(18), dp(14), dp(18), dp(14));
+        hero.setPadding(dp(10), dp(10), dp(10), dp(10));
         GradientDrawable banner = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{stadium.tint(true), 0xff0e1e34, stadium.tint(false)});
         banner.setCornerRadius(dp(12));
         banner.setStroke(1, 0x5087b4da);
         hero.setElevation(dp(4));
+        teamBanner = banner;
         hero.setBackground(banner);
         addWeighted(hero, featuredTeam(selectedGame.home, selectedGame.homeId));
         LinearLayout result = column();
@@ -1374,6 +1411,7 @@ public final class MatchdayActivity extends Activity {
             boolean following = saved != null && FootballConfig.isTeamEnabled(prefs, saved);
             LinearLayout item = cardRow();
             item.setTag("result:" + team.espnId);
+            item.setOnFocusChangeListener((v, focused) -> { if (focused) lightTeams(team.espnId, 0); });
             item.setMinimumHeight(dp(54));
             item.setFocusable(true);
             item.setBackground(focusSurface(SURFACE));
@@ -1476,7 +1514,9 @@ public final class MatchdayActivity extends Activity {
             item.addView(crestView(title, badgeId), crest);
         }
         item.setOnFocusChangeListener((v, focused) -> {
-            if (focused) lightTeams(badgeId, 0);
+            if (focused && club) lightTeams(badgeId, 0);
+            else if (focused && page == Page.FAVOURITES) lightTeams(teamFilter, 0);
+            else if (focused && page != Page.MATCHES) lightTeams(0, 0);
         });
         item.setFocusable(true);
         item.setOnClickListener(view -> action.run());
@@ -1668,7 +1708,35 @@ public final class MatchdayActivity extends Activity {
     private void lightTeams(int home, int away) {
         homeBadge = home;
         awayBadge = away;
-        stadium.teams(crests.get(home), crests.get(away));
+        paintTeams();
+        clock.removeCallbacks(requestArtwork);
+        if (home > 0 || away > 0) clock.postDelayed(requestArtwork, 160);
+    }
+
+    private Bitmap fullBadge(int id) {
+        Bitmap full = artwork.get(id);
+        return full == null ? crests.get(id) : full;
+    }
+
+    private void paintTeams() {
+        stadium.teams(fullBadge(homeBadge), fullBadge(awayBadge));
+        if (teamBanner != null) teamBanner.setColors(new int[]{
+                stadium.tint(true), 0xff0e1e34, stadium.tint(false)});
+    }
+
+    private void requestLargeBadge(int id) {
+        if (images.isShutdown() || id <= 0 || artwork.get(id) != null || crestRequests.containsKey(id)
+                || android.os.SystemClock.elapsedRealtime() < crestRetry.getOrDefault(id, 0L)
+                || !artworkPending.add(id)) return;
+        images.execute(() -> {
+            Bitmap badge = TeamCrests.load(id);
+            runOnUiThread(() -> {
+                artworkPending.remove(id);
+                if (badge == null || isDestroyed()) return;
+                artwork.put(id, badge);
+                if (homeBadge == id || awayBadge == id) paintTeams();
+            });
+        });
     }
 
     private void lift(View view) {
@@ -1680,6 +1748,7 @@ public final class MatchdayActivity extends Activity {
     }
 
     private void resetContent() {
+        teamBanner = null;
         if (page == Page.DETAILS && selectedGame != null) lightTeams(selectedGame.homeId, selectedGame.awayId);
         else lightTeams(page == Page.FAVOURITES ? teamFilter : 0, 0);
         if (nextRequest != null) nextRequest.cancel(true);
@@ -1720,7 +1789,8 @@ public final class MatchdayActivity extends Activity {
         button.setTag(title);
         button.setFocusable(true);
         button.setPadding(dp(11), dp(4), dp(11), dp(4));
-        button.setMinHeight(dp(40));
+        button.setMinHeight(dp(41));
+        button.setElevation(dp(2));
         button.setMinWidth(dp(40));
         button.setBackground(focusSurface(active ? SELECTED : 0x99132640));
         lift(button);
@@ -1760,17 +1830,25 @@ public final class MatchdayActivity extends Activity {
     }
 
     private LinearLayout featuredTeam(String name, int id) {
-        LinearLayout team = column();
-        team.setGravity(Gravity.CENTER);
-        team.setPadding(dp(10), 0, dp(10), 0);
-        team.addView(crestView(name, id), new LinearLayout.LayoutParams(dp(58), dp(58)));
+        LinearLayout team = row();
+        team.setPadding(dp(6), 0, dp(6), 0);
+        boolean home = id == selectedGame.homeId;
+        View mark = crestView(name, id, true);
+        LinearLayout.LayoutParams logo = new LinearLayout.LayoutParams(dp(104), dp(104));
+        if (home) team.addView(mark, logo);
         TextView title = centred(name, 21, INK);
-        title.setPadding(0, dp(5), 0, 0);
-        team.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        title.setPadding(dp(8), 0, dp(8), 0);
+        title.setGravity(home ? Gravity.START : Gravity.END);
+        addWeighted(team, title);
+        if (!home) team.addView(mark, logo);
         return team;
     }
 
     private View crestView(String name, int id) {
+        return crestView(name, id, false);
+    }
+
+    private View crestView(String name, int id, boolean large) {
         android.widget.FrameLayout holder = new android.widget.FrameLayout(this);
         holder.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         String initials = name.trim().isEmpty() ? "" : name.trim().substring(0, 1).toUpperCase(Locale.ROOT);
@@ -1783,13 +1861,15 @@ public final class MatchdayActivity extends Activity {
         crest.setScaleType(ImageView.ScaleType.FIT_CENTER);
         crest.setPadding(dp(3), dp(3), dp(3), dp(3));
         holder.addView(crest, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        crest.setTag(large);
+        if (large) crest.setPadding(dp(6), dp(6), dp(6), dp(6));
         loadCrest(id, crest);
         return holder;
     }
 
     private void loadCrest(int id, ImageView target) {
-        if (id == 0 || unavailableCrests.contains(id)) return;
-        Bitmap cached = crests.get(id);
+        if (id == 0 || android.os.SystemClock.elapsedRealtime() < crestRetry.getOrDefault(id, 0L)) return;
+        Bitmap cached = Boolean.TRUE.equals(target.getTag()) ? artwork.get(id) : crests.get(id);
         if (cached != null) {
             displayCrest(target, cached, id);
             return;
@@ -1803,18 +1883,23 @@ public final class MatchdayActivity extends Activity {
         waiting.add(new WeakReference<>(target));
         crestRequests.put(id, waiting);
         images.execute(() -> {
-            Bitmap loaded = TeamCrests.load(id);
+            Bitmap full = TeamCrests.load(id);
+            int size = full == null ? 0 : Math.max(full.getWidth(), full.getHeight());
+            Bitmap loaded = size <= 100 ? full : Bitmap.createScaledBitmap(full,
+                    Math.max(1, full.getWidth()*100/size), Math.max(1, full.getHeight()*100/size), true);
             runOnUiThread(() -> {
                 List<WeakReference<ImageView>> targets = crestRequests.remove(id);
                 if (loaded == null) {
-                    unavailableCrests.add(id);
+                    crestRetry.put(id, android.os.SystemClock.elapsedRealtime() + 12000);
                     return;
                 }
+                crestRetry.remove(id);
+                if (id > 0) artwork.put(id, full);
                 crests.put(id, loaded);
-                if (homeBadge == id || awayBadge == id) lightTeams(homeBadge, awayBadge);
+                if (homeBadge == id || awayBadge == id) paintTeams();
                 for (WeakReference<ImageView> reference : targets) {
                     ImageView view = reference.get();
-                    if (view != null) displayCrest(view, loaded, id);
+                    if (view != null) displayCrest(view, Boolean.TRUE.equals(view.getTag()) ? full : loaded, id);
                 }
             });
         });
@@ -1874,9 +1959,9 @@ public final class MatchdayActivity extends Activity {
     private StateListDrawable focusSurface(int colour) {
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_pressed}, plate(0xff286998, 0xff10263e, INK));
-        states.addState(new int[]{android.R.attr.state_focused}, plate(0xff366895, 0xff16395b, 0xffd5f5ff));
-        states.addState(new int[]{}, colour == SELECTED ? plate(0xff245682, 0xff102e50, 0x8384d5ff)
-                : colour == Color.TRANSPARENT ? surface(colour) : plate(0xdc203650, colour, 0x59607c9c));
+        states.addState(new int[]{android.R.attr.state_focused}, plate(0xff387ab0, 0xff12365e, 0xffe6faff));
+        states.addState(new int[]{}, colour == SELECTED ? plate(0xff154772, 0xff0c2e50, 0x958bdcff)
+                : colour == Color.TRANSPARENT ? surface(colour) : plate(0xf121344b, colour, 0x797091ac));
         return states;
     }
 
