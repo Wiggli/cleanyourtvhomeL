@@ -263,18 +263,52 @@ public final class MatchdayActivity extends Activity {
                         listStatus.finishList();
                         View focused = getCurrentFocus();
                         Object tag = focused == null ? null : focused.getTag();
+                        List<String> previousRows = matchdayRowIds();
+                        int previousIndex = previousRows.indexOf(tag);
+                        boolean sidebarFocused = sidebar.hasFocus();
                         int position = scroll.getScrollY();
+                        int rowInViewport = previousIndex < 0 ? 0 : focused.getTop() - position;
                         renderDay();
                         if (inPlace) {
-                            View previous = tag == null ? null : content.findViewWithTag(tag);
-                            if (previous == null && tag != null) previous = sidebar.findViewWithTag(tag);
-                            if (previous != null) previous.requestFocus();
-                            scroll.post(() -> scroll.scrollTo(0, position));
+                            if (previousIndex >= 0) {
+                                String target = MatchdayFocus.replacement((String) tag, previousIndex, matchdayRowIds());
+                                View replacement = target == null ? controls.findViewWithTag(filter.label)
+                                        : content.findViewWithTag(target);
+                                if (replacement != null) {
+                                    replacement.requestFocus();
+                                    if (target != null) scroll.post(() -> {
+                                        if (generation == token && page == Page.MATCHES && replacement.hasFocus()) {
+                                            int bottomLimit = Math.max(0, scroll.getHeight() - replacement.getHeight());
+                                            int visibleOffset = Math.max(0, Math.min(rowInViewport, bottomLimit));
+                                            scroll.scrollTo(0, replacement.getTop() - visibleOffset);
+                                        }
+                                    });
+                                }
+                            } else if (sidebarFocused) {
+                                View previous = tag == null ? null : sidebar.findViewWithTag(tag);
+                                if (previous == null) previous = sidebar.findViewWithTag("league:null");
+                                if (previous != null) previous.requestFocus();
+                            } else {
+                                scroll.post(() -> {
+                                    if (generation == token && page == Page.MATCHES && !content.hasFocus()) {
+                                        scroll.scrollTo(0, position);
+                                    }
+                                });
+                            }
                         }
                     }
                 });
             }));
         }
+    }
+
+    private List<String> matchdayRowIds() {
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < content.getChildCount(); i++) {
+            Object tag = content.getChildAt(i).getTag();
+            if (tag instanceof String && content.getChildAt(i).getTag(R.id.matchday_fixture) != null) ids.add((String) tag);
+        }
+        return ids;
     }
 
     private void header() {
@@ -598,6 +632,7 @@ public final class MatchdayActivity extends Activity {
     private void matchdayFixture(MatchdayFeed.Game game, boolean favourite) {
         LinearLayout fixture = row();
         fixture.setTag(game.id);
+        fixture.setTag(R.id.matchday_fixture, Boolean.TRUE);
         fixture.setPadding(dp(16), dp(6), dp(16), dp(6));
         fixture.setMinimumHeight(dp(68));
         fixture.setBackground(matchRowSurface());
