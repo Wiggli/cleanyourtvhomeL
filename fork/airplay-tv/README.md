@@ -1,6 +1,6 @@
 # AirPlay TV for the family Gozo dock
 
-The Luqa receiver uses a separate package, `com.wiggli.airplay`, so the original receiver and its preferences can be retained. Use one receiver at a time because they share port 7000. From Control Centre on the same local network, open Screen Mirroring and choose **Living Room TV**. The phone on the waiting screen illustrates the steps and rotates with remote focus. Its label does not identify a connected sender.
+The Luqa receiver uses a separate package, `com.wiggli.airplay`, so the original receiver and its preferences can be retained. Use one receiver at a time because they share port 7000. From Control Centre on the same local network, open Screen Mirroring and choose **Living Room TV**. Version 1.1 displays an automatically rotating black phone with a perspective camera, raised lenses and a live receiver label. Pause spin saves the motion preference. The animation stops when the view is hidden. How to use shows the current resolution, frame rate limit and PIN setting. Its label does not identify a connected sender.
 
 The default H.264 profile advertises 1080p at 30 fps. Settings can change these limits. Restart refreshes the network advertisements. Browsing the receiver no longer launches a player. Streaming, pairing and audio can open it. A disconnect clears stale mirroring state and the fullscreen player waits for pairing to finish.
 

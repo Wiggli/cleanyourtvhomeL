@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 2f56e62..f81bd96 100644
+index 2f56e62..48b773a 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -11,7 +11,7 @@ val localProps = Properties().apply {
@@ -21,8 +21,8 @@ index 2f56e62..f81bd96 100644
          targetSdk = 37
 -        versionCode = 36
 -        versionName = "0.0.36"
-+        versionCode = 37
-+        versionName = "1.0"
++        versionCode = 38
++        versionName = "1.1"
 
 -        externalNativeBuild {
 -            cmake {
@@ -193,7 +193,7 @@ index 974c5c2..b52a0d7 100644
          pinCallback?.invoke(pin)
          _updateMediaNotification()
 diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
-index 6918d3e..2793fb3 100644
+index 6918d3e..0b94370 100644
 --- a/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
 +++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
 @@ -117,20 +117,17 @@ fun MainScreen(
@@ -224,7 +224,7 @@ index 6918d3e..2793fb3 100644
      // leaving video playback must not fall through to a stale mirroring fullscreen
      LaunchedEffect(videoPlaybackActive) {
          if (videoPlaybackActive) fullscreen = false
-@@ -507,7 +504,18 @@ fun MainScreen(
+@@ -507,7 +504,23 @@ fun MainScreen(
          if (pin != null) fullscreen = false
      }
 
@@ -236,7 +236,12 @@ index 6918d3e..2793fb3 100644
 +        val state by viewModel.serverState.collectAsState()
 +        val name by viewModel.pref(Prefs.SERVER_NAME).collectAsState()
 +        val network by viewModel.localNetwork.collectAsState()
++        val size by viewModel.pref(Prefs.RESOLUTION).collectAsState()
++        val fps by viewModel.pref(Prefs.MAX_FPS).collectAsState()
++        val pinRequired by viewModel.pref(Prefs.REQUIRE_PIN).collectAsState()
++        val pairing = if (pinRequired) "PIN required" else "PIN off"
 +        ReceiverHome(state, name, network != LocalNetworkAccess.GRANTED,
++            profile = "Mirroring   ·   $size   ·   up to $fps fps   ·   $pairing",
 +            onSettings = { tab = Tab.SETTINGS }, onLogs = { tab = Tab.LOGS },
 +            onRestart = viewModel::restartReceiver, onStart = viewModel::startServer,
 +            onStop = viewModel::stopServer, onGrant = onLocalNetwork)
@@ -244,7 +249,7 @@ index 6918d3e..2793fb3 100644
          BackHandler { fullscreen = false }
          FullscreenVideo(
              viewModel = viewModel,
-@@ -612,7 +620,7 @@ private fun OverviewContent(
+@@ -612,7 +625,7 @@ private fun OverviewContent(
      val tv = isTv()
      val startFocus = remember { FocusRequester() }
      LaunchedEffect(Unit) {
@@ -255,201 +260,402 @@ index 6918d3e..2793fb3 100644
      Column(modifier = Modifier.fillMaxSize()) {
 diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/PhoneScene.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/PhoneScene.kt
 new file mode 100644
-index 0000000..c109c58
+index 0000000..89b5a17
 --- /dev/null
 +++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/PhoneScene.kt
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,286 @@
 +package io.github.jqssun.airplay.ui
 +
 +import android.animation.ValueAnimator
 +import android.content.Context
 +import android.graphics.*
++import android.os.SystemClock
 +import android.view.View
++import kotlin.math.*
 +
-+/** Perspective slices for the metal frame, display glass and the mirroring panel. */
++/** A turntable with perspective-projected rounded extrusions and cached face textures. */
 +class PhoneScene(context: Context) : View(context) {
-+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-+    private val camera = Camera()
-+    private val poseMatrix = Matrix()
-+    private var yaw = -20f
-+    private var target = -20f
-+    private var receiverName = ""
++    private val ink = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
++    private val matrix3d = Matrix()
++    private val source = FloatArray(8)
++    private val dest = FloatArray(8)
++    private val edge = Path()
++    private val shadow = RadialGradient(0f,0f,1f,0x99020a16.toInt(),0x00020a16,Shader.TileMode.CLAMP)
++    private val sheen = LinearGradient(-52f,-16f,52f,16f,
++        intArrayOf(0x00d6eeff,0x19dbf2ff,0x00d6eeff),null,Shader.TileMode.CLAMP)
++    private val shift = Matrix()
++    private var name = ""
 +    private var ready = false
-+    private var animator: ValueAnimator? = null
++    private var spin = true
++    private var visible = false
++    private var last = 0L
++    private var phase = 2.67
++    private var cs = 1f
++    private var sn = 0f
 +
-+    fun receiver(name: String, running: Boolean) {
-+        if (receiverName == name && running == ready) return
-+        receiverName = name
++    // Local units are half the number of pixels at 1080p.
++    private class Solid(val x: Float, val y: Float, val w: Float, val h: Float, val radius: Float,
++                        val z: Float, val depth: Float, val base: Int) {
++        val rim = FloatArray(4 * 13 * 2)
++        init {
++            for (i in 0 until 52) {
++                val a = ((i / 13) + (i % 13) / 12.0) * PI / 2
++                val dx = if (i/13 == 0 || i/13 == 3) 1 else -1
++                val dy = if (i/13 < 2) 1 else -1
++                rim[2*i] = x + dx*(w/2-radius) + radius*cos(a).toFloat()
++                rim[2*i+1] = y + dy*(h/2-radius) + radius*sin(a).toFloat()
++            }
++        }
++    }
++
++    private val shell = Solid(0f,0f,200f,412f,34f,-11f,22f,25)
++    private val island = Solid(0f,-138f,184f,119f,27f,-20f,9f,36)
++    private val lenses = arrayOf(Solid(54f,-164f,50f,50f,25f,-27f,7f,44),
++        Solid(54f,-112f,50f,50f,25f,-27f,7f,44), Solid(9f,-138f,50f,50f,25f,-27f,7f,44))
++    private val keys = arrayOf(Solid(-100f,-116f,5f,18f,2f,-4f,8f,60),
++        Solid(-100f,-72f,5f,34f,2f,-4f,8f,60),Solid(-100f,-30f,5f,34f,2f,-4f,8f,60),
++        Solid(100f,-63f,5f,53f,2f,-4f,8f,60),Solid(100f,92f,4f,43f,2f,-4f,8f,48))
++    private fun texture(w: Int,h: Int, block: Canvas.()->Unit): Bitmap {
++        val bitmap = Bitmap.createBitmap(w*2,h*2,Bitmap.Config.ARGB_8888)
++        Canvas(bitmap).apply { scale(2f,2f); translate(w/2f,h/2f); block() }
++        return bitmap
++    }
++
++    private fun Canvas.metal(w: Float,h: Float,r: Float,light: Int,dark: Int) {
++        ink.shader = LinearGradient(-w/2,-h/2,w/2,h/2,light,dark,Shader.TileMode.CLAMP)
++        drawRoundRect(-w/2,-h/2,w/2,h/2,r,r,ink)
++        ink.shader = null
++        ink.style = Paint.Style.STROKE
++        ink.strokeWidth = 1f
++        ink.color = 0x738999b1
++        drawRoundRect(-w/2+.6f,-h/2+.6f,w/2-.6f,h/2-.6f,r,r,ink)
++        ink.style = Paint.Style.FILL
++    }
++
++    private val rear = texture(200,412) {
++        metal(200f,412f,34f,0xff484c53.toInt(),0xff08090c.toInt())
++        metal(194f,406f,32f,0xff34373d.toInt(),0xff101115.toInt())
++        save()
++        translate(0f,62f)
++        metal(176f,262f,23f,0xff24262a.toInt(),0xff101115.toInt())
++        scale(.84f,.84f)
++        val mark = Path().apply {
++            moveTo(0f,-17f)
++            cubicTo(-24f,-28f,-33f,-4f,-18f,18f)
++            cubicTo(-9f,32f,-7f,22f,0f,22f)
++            cubicTo(8f,22f,11f,33f,22f,9f)
++            cubicTo(12f,4f,11f,-8f,20f,-14f)
++            cubicTo(14f,-23f,6f,-20f,0f,-17f)
++            moveTo(0f,-21f)
++            quadTo(-1f,-32f,12f,-36f)
++            quadTo(12f,-25f,0f,-21f)
++        }
++        ink.color = 0xff55585c.toInt()
++        drawPath(mark,ink)
++        restore()
++    }
++    private val cameras = texture(184,120) {
++        metal(184f,119f,27f,0xff42454b.toInt(),0xff17191d.toInt())
++        ink.color = 0xffe6dfc9.toInt()
++        drawCircle(65f,-32f,9f,ink)
++        ink.color = 0xfffbf4df.toInt()
++        drawCircle(65f,-32f,6f,ink)
++        ink.color = 0xff090b10.toInt()
++        drawCircle(65f,31f,10f,ink)
++        drawCircle(65f,0f,2f,ink)
++    }
++    private val glass = texture(50,50) {
++        ink.shader = SweepGradient(0f,0f,intArrayOf(0xff17191e.toInt(),0xff9fa6b0.toInt(),
++            0xff26282e.toInt(),0xff101116.toInt(),0xff858994.toInt(),0xff17191e.toInt()),null)
++        drawCircle(0f,0f,25f,ink)
++        ink.shader = RadialGradient(0f,0f,22.5f,intArrayOf(0xff010207.toInt(),0xff142340.toInt(),
++            0xff050712.toInt(),0xff121423.toInt(),0xff030407.toInt(),0xff0b0c11.toInt()),
++            floatArrayOf(0f,.26f,.37f,.54f,.61f,1f),Shader.TileMode.CLAMP)
++        drawCircle(0f,0f,22.5f,ink)
++        ink.shader = null
++        ink.color = 0xa07899ef.toInt()
++        drawCircle(-4f,-5f,2.4f,ink)
++        ink.color = 0x763981dc
++        drawCircle(5f,3f,1.5f,ink)
++    }
++
++    private var screen: Bitmap? = null
++    fun receiver(label: String, running: Boolean, motion: Boolean) {
++        if (spin != motion) { spin = motion; last = 0L; invalidate() }
++        if (name == label && running == ready && screen != null) return
++        name = label
 +        ready = running
++        screen = texture(200,412) {
++            metal(200f,412f,34f,0xff555960.toInt(),0xff111115.toInt())
++            ink.color = Color.BLACK
++            drawRoundRect(-98f,-204f,98f,204f,33f,33f,ink)
++            val bounds = Path().apply { addRoundRect(RectF(-93f,-199f,93f,199f),29f,29f,Path.Direction.CW) }
++            clipPath(bounds)
++            ink.color = 0xff070b16.toInt()
++            drawPaint(ink)
++            for (i in 0..5) {
++                val radius = 338f-i*44f
++                ink.shader = RadialGradient(114f,187f,radius,
++                    intArrayOf(0xff06070b.toInt(),0xff141922.toInt(),0xff26364e.toInt(),0xff829dc9.toInt()),
++                    floatArrayOf(0f,.65f,.95f,1f),Shader.TileMode.CLAMP)
++                drawCircle(114f,187f,radius,ink)
++            }
++            ink.shader = null
++            ink.color = Color.BLACK
++            drawRoundRect(-28f,-193f,28f,-177f,9f,9f,ink)
++            ink.color = 0xff1a1e2b.toInt()
++            drawCircle(19f,-185f,3f,ink)
++            ink.color = Color.WHITE
++            ink.textSize = 10f
++            ink.typeface = Typeface.create("sans-serif-medium",Typeface.NORMAL)
++            drawText("9:41",-72f,-182f,ink)
++            for (i in 0..3) drawRoundRect(44f+i*4,-183f-i,46.6f+i*4,-180f,1f,1f,ink)
++            drawRoundRect(64f,-188f,76f,-181f,2f,2f,ink)
++            drawRoundRect(-30f,187f,30f,190f,2f,2f,ink)
++            ink.color = 0xe12a3344.toInt()
++            drawRoundRect(-85f,-49f,85f,45f,18f,18f,ink)
++            ink.color = Color.WHITE
++            ink.style = Paint.Style.STROKE
++            ink.strokeWidth = 1.5f
++            drawRoundRect(-73f,-32f,-57f,-21f,2f,2f,ink)
++            drawRoundRect(-69f,-27f,-53f,-16f,2f,2f,ink)
++            ink.style = Paint.Style.FILL
++            ink.textSize = 12f
++            drawText("Screen Mirroring",-44f,-19f,ink)
++            ink.color = 0x448696b0
++            drawRect(-71f,-6f,71f,-5f,ink)
++            ink.color = 0xffb7daff.toInt()
++            ink.textSize = 14f
++            val text = if (ready) name else "AirPlay is off"
++            ink.textSize *= min(1f,140f/ink.measureText(text))
++            drawText(text,-71f,24f,ink)
++        }
 +        invalidate()
 +    }
 +
-+    fun turn(index: Int) {
-+        val end = -20f + 9f * index
-+        if (target == end) return
-+        target = end
-+        animator?.cancel()
-+        animator = ValueAnimator.ofFloat(yaw, end).apply {
-+            duration = 460
-+            addUpdateListener { yaw = it.animatedValue as Float; invalidate() }
-+            start()
-+        }
++    private fun project(x: Float, y: Float, z: Float, at: Int) {
++        val k = 1120f/(1120f+x*sn-z*cs)
++        dest[at] = k*(x*cs+z*sn)
++        dest[at+1] = k*y
 +    }
 +
-+    override fun onDetachedFromWindow() {
-+        animator?.cancel()
-+        super.onDetachedFromWindow()
-+    }
-+
-+    override fun onDraw(canvas: Canvas) = with(canvas) {
-+        save()
-+        scale(width/960f,height/540f)
-+        translate(710f,265f)
-+        p.shader = RadialGradient(0f,5f,315f,0x964387ef.toInt(),0x003669bb,Shader.TileMode.CLAMP)
-+        drawCircle(0f,0f,315f,p)
-+        p.shader = null
-+        p.color = 0x44020c1c
-+        drawOval(-121f,211f,118f,225f,p)
-+        rotate(7f)
-+        fun layer(z: Float) {
-+            save()
-+            camera.save()
-+            camera.setLocation(0f,0f,-13f)
-+            camera.rotateY(yaw)
-+            camera.translate(0f,0f,z)
-+            camera.getMatrix(poseMatrix)
-+            camera.restore()
-+            concat(poseMatrix)
-+        }
-+        fun panel(x: Float,y: Float,w: Float,h: Float,r: Float,colour: Long) {
-+            p.color = colour.toInt()
-+            drawRoundRect(x,y,x+w,y+h,r,r,p)
-+        }
-+        fun label(text: String, x: Float, y: Float, size: Float, colour: Long = 0xffffffff) {
-+            p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-+            p.textSize = size
-+            p.color = colour.toInt()
-+            drawText(text,x,y,p)
-+        }
-+        for (z in 17 downTo 0) {
-+            layer(z.toFloat())
-+            p.shader = LinearGradient(0f,-196f,0f,199f,
-+                intArrayOf(0xff63748b.toInt(),0xffe6edf7.toInt(),0xff56647a.toInt(),
-+                    0xffc7d7e9.toInt(),0xff47536b.toInt()),null,Shader.TileMode.CLAMP)
-+            panel(-99f,-201f,198f,402f,34f,0xffffffff)
-+            p.shader = null
-+            if (z==9) {
-+                panel(-101f,-103f,5f,31f,2f,0xffd0ddeb)
-+                panel(-101f,-64f,5f,31f,2f,0xffd0ddeb)
-+                panel(96f,-69f,6f,55f,3f,0xffc2cedb)
++    private fun face(c: Canvas, shape: Solid, z: Float, image: Bitmap, reverse: Boolean) {
++        val dx = shape.w * if (reverse) -.5f else .5f
++        val dy = shape.h/2
++        project(shape.x-dx,shape.y-dy,z,0)
++        project(shape.x+dx,shape.y-dy,z,2)
++        project(shape.x+dx,shape.y+dy,z,4)
++        project(shape.x-dx,shape.y+dy,z,6)
++        source[2] = image.width.toFloat()
++        source[4] = source[2]
++        source[5] = image.height.toFloat()
++        source[7] = source[5]
++        if (matrix3d.setPolyToPoly(source,0,dest,0,4)) {
++            ink.color = Color.WHITE
++            c.drawBitmap(image,matrix3d,ink)
++            if (image === glass || image === rear || image === screen) {
++                c.save()
++                c.concat(matrix3d)
++                c.translate(image.width/2f, image.height/2f)
++                c.scale(2f,2f)
++                if (image === glass) {
++                    ink.color = 0xb5b0d7ff.toInt()
++                    c.drawCircle(sn*13f-3f,-8f+cs*2f,1.8f,ink)
++                    ink.color = 0x806578df.toInt()
++                    c.drawCircle(-sn*11f,5f,3.8f,ink)
++                } else {
++                    shift.setTranslate(sn*240f,0f)
++                    sheen.setLocalMatrix(shift)
++                    ink.shader = sheen
++                    c.drawRoundRect(-99f,-205f,99f,205f,34f,34f,ink)
++                    ink.shader = null
++                }
++                c.restore()
 +            }
-+            restore()
 +        }
-+        layer(-1f)
-+        panel(-97f,-199f,194f,398f,33f,0xff02040a)
-+        val glass = Path().apply { addRoundRect(RectF(-92f,-194f,92f,194f),29f,29f,Path.Direction.CW) }
-+        clipPath(glass)
-+        p.shader = LinearGradient(-85f,-180f,75f,180f,intArrayOf(0xff331c66.toInt(),
-+            0xff965ff2.toInt(),0xff2e4fee.toInt(),0xff0a1646.toInt()),null,Shader.TileMode.CLAMP)
-+        drawPaint(p)
-+        for (i in 0..3) {
-+            p.shader = RadialGradient(90f,200f,290f-i*39f,
-+                intArrayOf(0xff070e2c.toInt(),0xff113297.toInt(),0xff4bacfa.toInt(),0xff87efff.toInt()),
-+                floatArrayOf(0f,.82f,.97f,1f),Shader.TileMode.CLAMP)
-+            drawCircle(90f,200f,290f-i*39f,p)
++    }
++
++    private fun sides(c: Canvas, shape: Solid) {
++        val r = shape.rim
++        for (i in r.indices step 2) {
++            val j = (i+2)%r.size
++            val dx = r[j]-r[i]
++            val dy = r[j+1]-r[i+1]
++            val len = sqrt(dx*dx+dy*dy)
++            if (len < .001f || -1120*sn*dy <= r[i]*dy-r[i+1]*dx) continue
++            project(r[i],r[i+1],shape.z,0)
++            project(r[j],r[j+1],shape.z,2)
++            project(r[j],r[j+1],shape.z+shape.depth,4)
++            project(r[i],r[i+1],shape.z+shape.depth,6)
++            val reflection = (.65f*cs*dy + .75f*dx)/len
++            val light = shape.base + (38*abs(sn*dy/len)+118*reflection.pow(12)).toInt()
++            ink.color = Color.rgb(light,light+3,light+8)
++            edge.rewind()
++            edge.moveTo(dest[0],dest[1])
++            for (v in 1..3) edge.lineTo(dest[2*v],dest[2*v+1])
++            edge.close()
++            ink.style = Paint.Style.FILL_AND_STROKE
++            ink.strokeWidth = .55f
++            c.drawPath(edge,ink)
++            ink.style = Paint.Style.FILL
 +        }
-+        p.shader = null
-+        panel(-29f,-188f,58f,16f,8f,0xff020407)
-+        panel(16f,-183f,5f,5f,3f,0xff11182d)
-+        label("9:41",-74f,-177f,10f)
-+        for (i in 0..3) panel(45f+i*4,-179f-i,2.7f,3f+i,1f,0xffffffff)
-+        panel(64f,-183f,13f,7f,2f,0xffffffff)
-+        panel(-29f,183f,58f,3f,2f,0xffffffff)
-+        restore()
-+        layer(-24f)
-+        panel(-122f,-58f,243f,126f,25f,0x3606102e)
-+        panel(-122f,-64f,243f,124f,25f,0xf21a2442)
-+        panel(-121f,-63f,241f,122f,24f,0xf5233152)
-+        p.style = Paint.Style.STROKE
-+        p.strokeWidth = 2.2f
-+        panel(-101f,-41f,23f,15f,3f,0xfff0f7ff)
-+        p.style = Paint.Style.FILL
-+        panel(-95f,-35f,25f,17f,3f,0xff233152)
-+        p.style = Paint.Style.STROKE
-+        panel(-95f,-35f,23f,15f,3f,0xfff0f7ff)
-+        p.style = Paint.Style.FILL
-+        label("Screen Mirroring",-58f,-25f,16f)
-+        panel(-103f,-5f,204f,1f,0f,0x336884ae)
-+        label(if (ready) receiverName.take(21) else "AirPlay is off",-98f,33f,15f,0xffa6d9ff)
-+        restore()
-+        restore()
-+        Unit
++    }
++
++    private fun cameraUnit(c: Canvas) {
++        sides(c,island)
++        if (cs < -.018f) face(c,island,-20f,cameras,true)
++        for (i in lenses.indices) {
++            val lens = lenses[if (sn > 0) i else 2-i]
++            sides(c,lens)
++            if (cs < -.025f) face(c,lens,-27f,glass,true)
++        }
++    }
++
++    override fun onVisibilityAggregated(isVisible: Boolean) {
++        super.onVisibilityAggregated(isVisible)
++        visible = isVisible
++        last = 0L
++        if (isVisible) invalidate()
++    }
++
++    override fun onDraw(canvas: Canvas) {
++        val now = SystemClock.uptimeMillis()
++        if (visible && spin && ValueAnimator.areAnimatorsEnabled()) {
++            if (last > 0L) phase += min(now-last,90L)*2*PI/15500.0
++            last = now
++            postInvalidateDelayed(32)
++        }
++        val theta = phase - .28*sin(2*phase)
++        sn = sin(theta).toFloat()
++        cs = cos(theta).toFloat()
++        canvas.save()
++        val scale = min(width/370f,height/510f)
++        canvas.translate(width*.5f,height*.49f)
++        canvas.scale(scale,scale)
++        canvas.save()
++        canvas.translate(0f,226f)
++        canvas.scale(49f+abs(cs)*108f,15f)
++        ink.color = Color.WHITE
++        ink.shader = shadow
++        canvas.drawCircle(0f,0f,1f,ink)
++        ink.shader = null
++        canvas.restore()
++        canvas.rotate(5f)
++        if (cs >= -.018f) cameraUnit(canvas)
++        sides(canvas,shell)
++        if (cs > .01f) screen?.let { face(canvas,shell,11f,it,false) }
++        if (cs < -.01f) face(canvas,shell,-11f,rear,true)
++        if (cs < -.018f) cameraUnit(canvas)
++        for (key in keys) if (key.x*sn < -10) sides(canvas,key)
++        canvas.restore()
 +    }
 +}
 diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/ReceiverHome.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/ReceiverHome.kt
 new file mode 100644
-index 0000000..37318c1
+index 0000000..967360f
 --- /dev/null
 +++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/ReceiverHome.kt
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,125 @@
 +package io.github.jqssun.airplay.ui
 +
 +import androidx.compose.foundation.*
 +import androidx.compose.foundation.layout.*
 +import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.rounded.*
 +import androidx.compose.material3.*
 +import androidx.compose.runtime.*
 +import androidx.compose.ui.*
++import androidx.compose.ui.draw.*
 +import androidx.compose.ui.focus.*
 +import androidx.compose.ui.graphics.*
++import androidx.compose.ui.graphics.vector.ImageVector
++import androidx.compose.ui.platform.LocalContext
 +import androidx.compose.ui.text.font.FontWeight
 +import androidx.compose.ui.unit.*
 +import androidx.compose.ui.viewinterop.AndroidView
 +import io.github.jqssun.airplay.service.AirPlayService.ServerState
 +
 +@Composable
-+fun ReceiverHome(state: ServerState, name: String, grant: Boolean,
++fun ReceiverHome(state: ServerState, name: String, grant: Boolean, profile: String,
 +                 onSettings: () -> Unit, onLogs: () -> Unit, onRestart: () -> Unit,
 +                 onStart: () -> Unit, onStop: () -> Unit, onGrant: () -> Unit) {
 +    val ready = state == ServerState.RUNNING
 +    val focus = remember { FocusRequester() }
-+    var angle by remember { mutableIntStateOf(0) }
++    val context = LocalContext.current
++    val prefs = remember { context.getSharedPreferences("receiver_scene",0) }
++    var motion by remember { mutableStateOf(prefs.getBoolean("spin",true)) }
 +    var confirmStop by remember { mutableStateOf(false) }
++    var help by remember { mutableStateOf(false) }
++    var restarting by remember { mutableStateOf(false) }
++    LaunchedEffect(restarting) {
++        if (restarting) {
++            kotlinx.coroutines.delay(1800)
++            restarting = false
++        }
++    }
 +    LaunchedEffect(Unit) { focus.requestFocusUntilLanded() }
-+    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(
-+        Color(0xff050910),Color(0xff0c1930),Color(0xff163664))))) {
-+        AndroidView(factory = { PhoneScene(it) }, modifier = Modifier.fillMaxSize(),
-+            update = { it.turn(angle); it.receiver(name, ready) })
-+        Column(Modifier.align(Alignment.CenterStart).padding(start = 62.dp).fillMaxWidth(.56f)) {
++    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(
++        Color(0xff050910),Color(0xff0a1422),Color(0xff192a41))))) {
++        Box(Modifier.fillMaxSize().drawWithCache {
++            val halo = Brush.radialGradient(listOf(Color(0xff7996b9), Color(0xff334e6b),
++                Color(0x00192a41)), center = androidx.compose.ui.geometry.Offset(size.width*.75f,size.height*.48f),
++                radius = size.height*.61f)
++            onDrawBehind { drawRect(halo) }
++        })
++        AndroidView(factory = { PhoneScene(it) }, modifier = Modifier.align(Alignment.CenterEnd)
++            .fillMaxHeight().fillMaxWidth(.49f),
++            update = { it.receiver(name, ready, motion && !help && !confirmStop) })
++        Column(Modifier.align(Alignment.CenterStart).padding(start = 54.dp).fillMaxWidth(.57f)) {
 +            Row(verticalAlignment = Alignment.CenterVertically) {
-+                Box(Modifier.size(9.dp).background(if (ready) Color(0xff63ebaf) else Color(0xffffb762), CircleShape))
++                Box(Modifier.size(9.dp).background(if (ready && !restarting) Color(0xff65e6b7)
++                    else Color(0xffffb762), CircleShape))
 +                Spacer(Modifier.width(10.dp))
-+                Text(if (ready) "Ready for AirPlay" else if (grant) "Network access required"
++                Text(if (restarting) "Restarting AirPlay…" else if (ready) "Ready for AirPlay"
++                    else if (grant) "Network access required"
 +                    else if (state == ServerState.ERROR) "Couldn’t start AirPlay" else "Receiver stopped",
 +                    color = Color(0xffc7d9ed), fontSize = 17.sp, fontWeight = FontWeight.Medium)
 +            }
-+            Spacer(Modifier.height(12.dp))
++            Spacer(Modifier.height(9.dp))
 +            Text(name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 46.sp,
-+                lineHeight = 50.sp, letterSpacing = (-1.6).sp, maxLines = 2)
-+            Spacer(Modifier.height(26.dp))
++                lineHeight = 50.sp, letterSpacing = (-1.6).sp, maxLines = 2,
++                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
++            Spacer(Modifier.height(22.dp))
 +            Text(if (ready) "On your iPhone 18 Pro Max" else "Screen Mirroring",
 +                color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-+            Spacer(Modifier.height(9.dp))
++            Spacer(Modifier.height(8.dp))
 +            Text(if (ready) "Swipe down from the top right to open Control Centre. Tap Screen Mirroring and choose this TV."
 +                else if (grant) "Allow local network access so your phone can find this TV."
 +                else "Start the receiver to make this TV visible to devices on your local network.",
++                modifier = Modifier.widthIn(max = 438.dp),
 +                color = Color(0xffc0ccdf), fontSize = 18.sp, lineHeight = 26.sp)
-+            Spacer(Modifier.height(30.dp))
-+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-+                Control(if (ready) "Settings" else if (grant) "Allow access" else "Start",
-+                    Modifier.focusRequester(focus), 0, {angle = it},
-+                    if (ready) onSettings else if (grant) onGrant else onStart)
-+                if (ready) Control("Restart", Modifier, 1, {angle = it}, onRestart)
-+                Control("Logs", Modifier, 2, {angle = it}, onLogs)
-+                if (ready) Control("Stop", Modifier, 3, {angle = it}) { confirmStop = true }
++            Spacer(Modifier.height(28.dp))
++            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                Control(if (ready) "How to use" else if (grant) "Allow access" else "Start",
++                    Icons.Rounded.ScreenShare, Modifier.focusRequester(focus),
++                    if (ready) ({help = true}) else if (grant) onGrant else onStart)
++                Control("Settings",Icons.Rounded.Settings,action = onSettings)
++                if (ready) Control("Restart",Icons.Rounded.Refresh) {
++                    if (!restarting) { restarting = true; onRestart() }
++                }
++            }
++            Spacer(Modifier.height(13.dp))
++            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                Control(if (motion) "Pause spin" else "Play spin",
++                    if (motion) Icons.Rounded.Pause else Icons.Rounded.PlayArrow) {
++                    motion = !motion
++                    prefs.edit().putBoolean("spin",motion).apply()
++                }
++                Control("Logs",Icons.Rounded.Article, action = onLogs)
++                if (ready) Control("Stop",Icons.Rounded.Stop) { confirmStop = true }
 +            }
 +        }
 +    }
++    if (help) AlertDialog(onDismissRequest = {help = false},
++        title = { Text("Connect to $name") },
++        text = { Text("1. Connect your iPhone and TV to the same network.\n\n2. In Control Centre, tap the two overlapping rectangles.\n\n3. Choose $name. If the TV is missing, close this guide, choose Restart and try again.\n\n$profile") },
++        confirmButton = { TextButton(onClick = {help = false}) { Text("Done") } })
 +    if (confirmStop) AlertDialog(onDismissRequest = {confirmStop = false},
 +        title = { Text("Stop AirPlay?") },
 +        text = { Text("This TV will disappear from Screen Mirroring until you start AirPlay again.") },
@@ -458,16 +664,21 @@ index 0000000..37318c1
 +}
 +
 +@Composable
-+private fun Control(title: String, modifier: Modifier, index: Int, moved: (Int) -> Unit, action: () -> Unit) {
++private fun Control(title: String, icon: ImageVector, modifier: Modifier = Modifier, action: () -> Unit) {
 +    var selected by remember { mutableStateOf(false) }
-+    Button(onClick = action, modifier = modifier.height(44.dp).onFocusChanged {
-+        selected = it.isFocused
-+        if (selected) moved(index)
-+    }.border(1.dp, if (selected) Color.White else Color(0x446c8eaf), CircleShape),
-+        contentPadding = PaddingValues(horizontal = 17.dp),
-+        colors = ButtonDefaults.buttonColors(containerColor = if (selected) Color.White else Color(0xff1a2a41),
-+            contentColor = if (selected) Color(0xff091628) else Color.White)) {
-+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
++    val shape = RoundedCornerShape(15.dp)
++    val fg = if (selected) Color(0xff0b1c32) else Color(0xffebf2fa)
++    val fill = if (selected) listOf(Color.White,Color(0xffc2dcfa))
++        else listOf(Color(0xff29384c),Color(0xff121e2e))
++    Row(modifier.width(144.dp).height(51.dp).onFocusChanged {selected = it.isFocused}
++        .scale(if (selected) 1.055f else 1f).shadow(if (selected) 10.dp else 3.dp,shape)
++        .background(Brush.verticalGradient(fill),shape)
++        .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else Color(0x66768da8),shape)
++        .clip(shape).clickable(role = androidx.compose.ui.semantics.Role.Button,onClick = action),
++        horizontalArrangement = Arrangement.Center,verticalAlignment = Alignment.CenterVertically) {
++        Icon(icon,null,Modifier.size(21.dp), tint = if (selected) fg else Color(0xffa4c5ea))
++        Spacer(Modifier.width(8.dp))
++        Text(title, color = fg,fontSize = 15.sp,fontWeight = FontWeight.SemiBold)
 +    }
 +}
 diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt b/app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt
