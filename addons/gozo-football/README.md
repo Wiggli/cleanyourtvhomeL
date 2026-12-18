@@ -6,7 +6,7 @@ Installing this add-on is optional and it should only be installed on the Luqa G
 
 ## What it shows
 
-- Matches opens on the current local day, puts followed teams first and shows every competition with games in a filter rail.
+- Matches opens on the current local day, shows live games first, then followed teams and the remaining fixtures. Choose a league and use All, Live, Upcoming or Results to narrow the list. Counts reflect the other active filter.
 - Use the directional pad to highlight a match and OK to open its timeline, lineups and team stats. Back returns to the selected match.
 - Favourites shows upcoming fixtures and recent results for all followed teams or for a single team. Choose **Add a team** to search ESPN's clubs and national teams.
 - Tables shows standings for the selected competition where ESPN supplies them.
