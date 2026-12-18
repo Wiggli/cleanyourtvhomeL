@@ -98,7 +98,9 @@ public final class MatchdayActivity extends Activity {
     private String competitionFilter;
     private int teamFilter;
     private boolean upcoming = true;
-    private boolean teamSettings = true;
+    private String settingsGroup = "Competitions";
+    private StadiumView stadium;
+    private final Set<String> missingScores = new HashSet<>();
     private int generation, pending;
     private final ScoreboardLoadStatus listStatus = new ScoreboardLoadStatus();
 
@@ -108,8 +110,7 @@ public final class MatchdayActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         date = LocalDate.now();
         LinearLayout root = column();
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xff112c49, 0xff081a2e, 0xff060f20}));
+        stadium = new StadiumView(this);
         root.setPadding(dp(34), dp(18), dp(34), dp(20));
         controls = column();
         root.addView(controls);
@@ -133,17 +134,20 @@ public final class MatchdayActivity extends Activity {
         main.addView(pinned);
         main.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         body.addView(main, new LinearLayout.LayoutParams(0, -1, 1));
-        setContentView(root);
+        stadium.addView(root);
+        setContentView(stadium);
         showDay();
     }
 
     @Override protected void onResume() {
         super.onResume();
+        stadium.motion(FootballConfig.preferences(this).getBoolean("motion", true));
         clock.postDelayed(liveTick, 60_000);
     }
 
     @Override protected void onPause() {
         clock.removeCallbacks(liveTick);
+        stadium.motion(false);
         super.onPause();
     }
 
@@ -244,6 +248,7 @@ public final class MatchdayActivity extends Activity {
         if (!inPlace) {
             listStatus.clearList();
             games.clear();
+            missingScores.clear();
             competitionFilter = null;
             for (String league : enabled) games.put(league, new ArrayList<>());
             header();
@@ -261,8 +266,13 @@ public final class MatchdayActivity extends Activity {
                 List<MatchdayFeed.Game> loaded = result;
                 runOnUiThread(() -> {
                     if (generation != token) return;
-                    if (loaded != null) games.put(league, loaded);
-                    else listStatus.requestFailed();
+                    if (loaded != null) {
+                        games.put(league, loaded);
+                        missingScores.remove(league);
+                    } else {
+                        missingScores.add(league);
+                        listStatus.requestFailed();
+                    }
                     if (--pending == 0) {
                         listStatus.finishList();
                         View focused = getCurrentFocus();
@@ -396,7 +406,7 @@ public final class MatchdayActivity extends Activity {
 
     private void competition(String key, String title, int count) {
         String tag = "league:" + key;
-        sidebarAction(tag, title, Integer.toString(count), java.util.Objects.equals(key, competitionFilter), () -> {
+        sidebarAction(tag, title, count < 0 ? "?" : Integer.toString(count), java.util.Objects.equals(key, competitionFilter), () -> {
             competitionFilter = key;
             renderDay();
             focusSidebar(tag);
@@ -425,7 +435,7 @@ public final class MatchdayActivity extends Activity {
 
     private void renderDay() {
         resetContent();
-        resetSidebar("Competitions");
+        resetSidebar("Competitions  ·  " + games.size());
         if (pending > 0) {
             heading("Loading matches…", "");
             return;
@@ -449,9 +459,7 @@ public final class MatchdayActivity extends Activity {
                 if (selected) visible.add(game);
             }
             total += count;
-            if (!entry.getValue().isEmpty() || entry.getKey().equals(competitionFilter)) {
-                counts.put(entry.getKey(), count);
-            }
+            counts.put(entry.getKey(), count);
         }
         for (MatchFilter choice : MatchFilter.values()) {
             TextView tab = controls.findViewWithTag(choice.label);
@@ -460,19 +468,44 @@ public final class MatchdayActivity extends Activity {
             tab.setContentDescription(choice.label + ", " + number + " matches");
             if (choice == MatchFilter.LIVE && number > 0) tab.setTextColor(LIVE);
         }
-        competition(null, "All leagues", total);
-        for (Map.Entry<String, Integer> entry : counts.entrySet()) {
-            competition(entry.getKey(), leagueName(entry.getKey()), entry.getValue());
+        competition(null, "All competitions", total);
+        Map<String, List<String>> groups = new LinkedHashMap<>();
+        for (String slug : counts.keySet()) {
+            if (counts.get(slug) > 0) {
+                competition(slug, leagueName(slug), counts.get(slug));
+                continue;
+            }
+            String group = missingScores.contains(slug) ? "Unavailable"
+                    : games.get(slug).isEmpty() ? "No games this day" : "Outside this filter";
+            groups.computeIfAbsent(group, key -> new ArrayList<>()).add(slug);
         }
-        int failures = listStatus.displayedFailures();
-        if (failures > 0) {
+        sidebarAction("manage", "Edit competitions", "›", false, () -> {
+            settingsGroup = "Competitions";
+            settings();
+            focusSidebar("settings:Competitions");
+        });
+        for (String group : groups.keySet()) {
+            TextView divider = label(group, 14, MUTED, true);
+            divider.setPadding(dp(12), dp(10), 0, dp(6));
+            sidebar.addView(divider);
+            for (String slug : groups.get(group)) {
+                competition(slug, leagueName(slug), missingScores.contains(slug) ? -1 : 0);
+            }
+        }
+        boolean failed = competitionFilter == null ? listStatus.displayedFailures() > 0
+                : missingScores.contains(competitionFilter);
+        if (failed) {
             note(visible.isEmpty() ? "Some scores are unavailable." : "Some scores may be out of date.");
             contentAction("Try again", this::showDay);
         }
         visible.sort(Comparator.comparingInt((MatchdayFeed.Game g) -> "in".equals(g.state) ? 0
                 : isFavourite(g) ? 1 : "pre".equals(g.state) ? 2 : 3).thenComparingLong(g -> g.time));
-        if (visible.isEmpty() && failures == 0) {
-            heading(filter == MatchFilter.LIVE ? "No live matches" : "No matches here", "");
+        if (visible.isEmpty()) {
+            if (failed) return;
+            boolean empty = competitionFilter != null && games.get(competitionFilter).isEmpty();
+            heading(empty ? leagueName(competitionFilter) : filter == MatchFilter.LIVE
+                    ? "No live matches" : "No matching games",
+                    empty ? "No games scheduled for " + DAY.format(date) + ". Choose another date above." : "");
             if (filter != MatchFilter.ALL || competitionFilter != null) {
                 contentAction("Show all matches", () -> {
                     filter = MatchFilter.ALL;
@@ -769,7 +802,7 @@ public final class MatchdayActivity extends Activity {
         result.setPadding(dp(8), 0, dp(8), 0);
         hero.addView(result, new LinearLayout.LayoutParams(dp(202), -2));
         addWeighted(hero, featuredTeam(selectedGame.away, selectedGame.awayId));
-        addCard(content, hero);
+        if (!"Lineups".equals(detailTab) || pending > 0 || details == null) addCard(content, hero);
 
         if (pending > 0) { note("Loading match details…"); return; }
         if (details == null) {
@@ -918,7 +951,7 @@ public final class MatchdayActivity extends Activity {
 
     private void timeline() {
         JSONArray events = array(details, "keyEvents");
-        section("Key events   ·   Press OK for commentary");
+        section("Match commentary");
         boolean hasEvents = false;
         for (int i = 0; i < events.length(); i++) {
             JSONObject event = events.optJSONObject(i);
@@ -952,10 +985,17 @@ public final class MatchdayActivity extends Activity {
             LinearLayout.LayoutParams sideParams = new LinearLayout.LayoutParams(0, -2, 1);
             if (i == 1) sideParams.setMarginStart(dp(10));
             sides.addView(side, sideParams);
-            side.addView(label(child(team, "team").optString("displayName"), 20, INK, true));
             String formation = MatchdayFeed.object(team, "formation");
-            if (!formation.isEmpty()) side.addView(label(formation, 15, ACCENT, true));
+            LinearLayout teamHeader = row();
+            JSONObject club = child(team, "team");
+            addWeighted(teamHeader, teamMark(club.optString("displayName"), club.optInt("id"), 18, 26));
+            teamHeader.addView(label(formation, 16, ACCENT, true));
+            teamHeader.setPadding(0,0,0,dp(7));
+            side.addView(teamHeader);
             JSONArray players = array(team, "roster");
+            PitchView pitch = PitchView.create(this, team);
+            if (pitch != null) side.addView(pitch, new LinearLayout.LayoutParams(-1, dp(344)));
+            if (players.length() == 0) side.addView(label("Line-up unavailable", 16, MUTED, false));
             for (boolean starter : new boolean[]{true, false}) {
                 boolean heading = false;
                 for (int j = 0; j < players.length(); j++) {
@@ -1061,13 +1101,28 @@ public final class MatchdayActivity extends Activity {
 
     private void renderSettings() {
         resetContent();
-        resetSidebar("Manage");
-        sidebarAction("settings:teams", "Favourite teams", "", teamSettings, () -> settingGroup(true));
-        sidebarAction("settings:leagues", "Competitions", "", !teamSettings, () -> settingGroup(false));
+        resetSidebar("Preferences");
         SharedPreferences prefs = FootballConfig.preferences(this);
-        if (teamSettings) {
-            note("Follow teams to see their matches first.");
+        for (String group : new String[]{"Competitions", "My teams", "Background"}) {
+            sidebarAction("settings:" + group, group, "", settingsGroup.equals(group), () -> {
+                settingsGroup = group;
+                renderSettings();
+                focusSidebar("settings:" + group);
+            });
+        }
+        if ("Background".equals(settingsGroup)) {
+            heading("Stadium lights", "Turn off motion to keep the stadium still.");
+            boolean motion = prefs.getBoolean("motion", true);
+            preferenceRow("motion", "Moving lights", 0, motion, () -> {
+                stadium.motion(!motion);
+                savePreference("motion", !motion);
+            });
+            return;
+        }
+        if ("My teams".equals(settingsGroup)) {
             int selected = FootballConfig.enabledTeams(prefs).size();
+            heading("Following " + selected + (selected == 1 ? " team" : " teams"),
+                    "Find their fixtures and results in Favourites.");
             LinearLayout actions = row();
             TextView add = button(actions, "＋ Add a team", false, this::openTeamSearch);
             add.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(43)));
@@ -1081,22 +1136,40 @@ public final class MatchdayActivity extends Activity {
             }
             return;
         }
-        note("Choose the competitions shown in Matches and Tables.");
+        List<FootballConfig.Competition> all = FootballConfig.competitions(prefs);
         int count = 0;
-        Map<String, List<FootballConfig.Competition>> regions = new LinkedHashMap<>();
-        for (FootballConfig.Competition competition : FootballConfig.competitions(prefs)) {
-            if (FootballConfig.isCompetitionEnabled(prefs, competition)) count++;
-            regions.computeIfAbsent(competition.region, key -> new ArrayList<>()).add(competition);
+        for (FootballConfig.Competition league : all) {
+            if (FootballConfig.isCompetitionEnabled(prefs, league)) count++;
         }
         final int selected = count;
-        for (Map.Entry<String, List<FootballConfig.Competition>> region : regions.entrySet()) {
-            section(region.getKey());
-            for (FootballConfig.Competition competition : region.getValue()) {
-                boolean enabled = FootballConfig.isCompetitionEnabled(prefs, competition);
-                String key = "competition_" + competition.slug;
-                preferenceRow(key, competition.name, 0, enabled,
-                        () -> togglePreference(key, enabled, selected, "Keep at least one competition."));
+        pinned.addView(label(selected + " of " + all.size() + " competitions enabled", 23, INK, true));
+        TextView hint = label("Matches shows competitions with games first. Scroll down to see the rest for that date.", 15, MUTED, false);
+        hint.setPadding(0, dp(4), 0, dp(12));
+        pinned.addView(hint);
+        LinearLayout pair = null;
+        for (int i = 0; i < all.size(); i++) {
+            FootballConfig.Competition league = all.get(i);
+            if (i % 2 == 0) {
+                pair = row();
+                addCard(content, pair);
             }
+            boolean enabled = FootballConfig.isCompetitionEnabled(prefs, league);
+            String key = "competition_" + league.slug;
+            LinearLayout tile = cardRow();
+            tile.setMinimumHeight(dp(62));
+            tile.setBackground(focusSurface(enabled ? 0xff16354e : 0xff101f32));
+            tile.setTag(key);
+            tile.setFocusable(true);
+            tile.setOnClickListener(v -> togglePreference(key, enabled, selected, "Keep at least one competition."));
+            LinearLayout names = column();
+            names.addView(label(league.name, 16, enabled ? INK : MUTED, true));
+            names.addView(label(league.region, 14, MUTED, false));
+            addWeighted(tile, names);
+            tile.addView(label(enabled ? "✓ On" : "Off", 15, enabled ? LIVE : MUTED, true));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+            params.setMarginEnd(dp(6));
+            pair.addView(tile, params);
+            if (i % 2 == 0 && i == all.size()-1) addWeighted(pair, new View(this));
         }
     }
 
@@ -1229,14 +1302,6 @@ public final class MatchdayActivity extends Activity {
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(teamQuery.getWindowToken(), 0);
     }
 
-    private void settingGroup(boolean teams) {
-        if (teamSettings != teams) {
-            teamSettings = teams;
-            renderSettings();
-        }
-        focusSidebar(teams ? "settings:teams" : "settings:leagues");
-    }
-
     private void preferenceRow(String key, String title, int crest, boolean enabled, Runnable change) {
         LinearLayout item = cardRow();
         item.setTag(key);
@@ -1259,7 +1324,11 @@ public final class MatchdayActivity extends Activity {
             android.widget.Toast.makeText(this, warning, android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
-        FootballConfig.preferences(this).edit().putBoolean(key, !enabled).apply();
+        savePreference(key, !enabled);
+    }
+
+    private void savePreference(String key, boolean value) {
+        FootballConfig.preferences(this).edit().putBoolean(key, value).apply();
         renderSettings();
         View item = content.findViewWithTag(key);
         if (item != null) item.requestFocus();
@@ -1446,14 +1515,7 @@ public final class MatchdayActivity extends Activity {
         line.setTag("event:" + event.optString("id", time + description));
         line.setMinimumHeight(dp(43));
         line.setBackground(matchRowSurface());
-        line.setOnClickListener(v -> new android.app.AlertDialog.Builder(this,
-                android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(time.isEmpty() ? "Match commentary" : time)
-                .setMessage(description).setPositiveButton(android.R.string.ok, null).show());
         addFixed(line, label(time, 15, ACCENT, true), 66);
-        JSONArray players = array(event, "participants");
-        String first = child(players.optJSONObject(0), "athlete").optString("displayName");
-        String second = child(players.optJSONObject(1), "athlete").optString("displayName");
         String team = child(event, "team").optString("displayName");
         String kind = "";
         int tone = MUTED;
@@ -1463,17 +1525,12 @@ public final class MatchdayActivity extends Activity {
             case "red-card": kind = "Red card"; tone = 0xffffa7a5; break;
             case "substitution": kind = "Substitution"; break;
         }
-        if (!kind.isEmpty() && !first.isEmpty()) {
-            addFixed(line, label(kind, 15, tone, true), 126);
-            String summary = first;
-            if ("substitution".equals(type) && !second.isEmpty()) summary += " on for " + second;
-            addWeighted(line, label(summary, 16, INK, true));
-            TextView club = label(team, 15, MUTED, false);
-            club.setGravity(Gravity.END);
-            addFixed(line, club, 173);
-        } else {
-            addWeighted(line, label(description, 15, INK, false));
+        LinearLayout story = column();
+        if (!kind.isEmpty()) {
+            story.addView(label(kind + (team.isEmpty() ? "" : "   ·   " + team), 15, tone, true));
         }
+        story.addView(label(description, 16, INK, false));
+        addWeighted(line, story);
         addCard(content, line);
     }
 
