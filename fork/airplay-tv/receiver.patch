@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 2f56e62..db7fe20 100644
+index 2f56e62..ed85d77 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -11,7 +11,7 @@ val localProps = Properties().apply {
@@ -21,8 +21,8 @@ index 2f56e62..db7fe20 100644
          targetSdk = 37
 -        versionCode = 36
 -        versionName = "0.0.36"
-+        versionCode = 40
-+        versionName = "1.3"
++        versionCode = 41
++        versionName = "1.4"
 
 -        externalNativeBuild {
 -            cmake {
@@ -470,7 +470,7 @@ index 974c5c2..8f9e763 100644
 
      private fun _setAudioOnly(audioOnly: Boolean) {
 diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
-index 6918d3e..26097aa 100644
+index 6918d3e..f90b661 100644
 --- a/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
 +++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
 @@ -29,7 +29,7 @@ import androidx.compose.ui.focus.FocusRequester
@@ -482,7 +482,20 @@ index 6918d3e..26097aa 100644
  import androidx.compose.ui.graphics.Brush
  import androidx.compose.ui.graphics.Color
  import androidx.compose.ui.graphics.asImageBitmap
-@@ -117,27 +117,24 @@ fun MainScreen(
+@@ -81,11 +81,7 @@ import kotlin.math.abs
+ import kotlin.math.roundToInt
+ import kotlinx.coroutines.delay
+
+-private enum class Tab(val labelRes: Int, val icon: ImageVector) {
+-    OVERVIEW(R.string.tab_overview, Icons.Default.Cast),
+-    LOGS(R.string.tab_logs, Icons.AutoMirrored.Filled.Article),
+-    SETTINGS(R.string.tab_settings, Icons.Default.Settings)
+-}
++private enum class Tab { OVERVIEW, LOGS, SETTINGS }
+
+ @Composable
+ fun MainScreen(
+@@ -117,27 +113,25 @@ fun MainScreen(
      }
 
      // fullscreen only once mirroring reports a size: connections rise before the kind is known
@@ -497,6 +510,7 @@ index 6918d3e..26097aa 100644
 +            fullscreen = false
 +            entered = false
 +        } else if (!entered && autoFullscreen && pin == null) {
++            tab = Tab.OVERVIEW
 +            entered = true
              fullscreen = true
          }
@@ -518,7 +532,7 @@ index 6918d3e..26097aa 100644
      LaunchedEffect(fullscreen, videoScreen) {
          val window = activity?.window ?: return@LaunchedEffect
          val controller = WindowInsetsControllerCompat(window, window.decorView)
-@@ -149,6 +146,16 @@ fun MainScreen(
+@@ -149,6 +143,16 @@ fun MainScreen(
          }
      }
 
@@ -535,11 +549,12 @@ index 6918d3e..26097aa 100644
      if (videoScreen) {
          val videoPlaybackAspect by viewModel.videoPlaybackAspect.collectAsState()
          val playback: @Composable () -> Unit = {
-@@ -507,7 +514,29 @@ fun MainScreen(
+@@ -507,12 +511,32 @@ fun MainScreen(
          if (pin != null) fullscreen = false
      }
 
 -    if (fullscreen) {
+-        BackHandler { fullscreen = false }
 +    // Service discovery can briefly open a connection without sending any media.
 +    val idle = isTv() && !mirroringActive && !videoPlaybackActive && !(audioOnly && connections > 0)
 +    if (idle && handoff && connections > 0 && pin == null) {
@@ -548,7 +563,8 @@ index 6918d3e..26097aa 100644
 +        }
 +        return
 +    }
-+    if (idle && tab != Tab.OVERVIEW) BackHandler { tab = Tab.OVERVIEW }
++    fun goBack() { tab = if (tab == Tab.LOGS) Tab.SETTINGS else Tab.OVERVIEW }
++    BackHandler(enabled = tab != Tab.OVERVIEW) { goBack() }
 +    if (idle && tab == Tab.OVERVIEW) {
 +        val state by viewModel.serverState.collectAsState()
 +        val name by viewModel.pref(Prefs.SERVER_NAME).collectAsState()
@@ -559,21 +575,22 @@ index 6918d3e..26097aa 100644
 +        val pairing = if (pinRequired) "PIN required" else "PIN off"
 +        ReceiverHome(state, name, network != LocalNetworkAccess.GRANTED,
 +            profile = "Mirroring   ·   $size   ·   up to $fps fps   ·   $pairing",
-+            onSettings = { tab = Tab.SETTINGS }, onLogs = { tab = Tab.LOGS },
-+            onRestart = viewModel::restartReceiver, onStart = viewModel::startServer,
-+            onStop = viewModel::stopServer, onGrant = onLocalNetwork)
-+    } else if (fullscreen) {
-         BackHandler { fullscreen = false }
++            onSettings = { tab = Tab.SETTINGS }, onStart = viewModel::startServer, onGrant = onLocalNetwork)
++    } else if (fullscreen && tab == Tab.OVERVIEW) {
          FullscreenVideo(
              viewModel = viewModel,
-@@ -524,15 +553,10 @@ fun MainScreen(
+             video = video,
+-            onExitFullscreen = { fullscreen = false },
++            onSettings = { tab = Tab.SETTINGS },
+             onPip = onPip
+         )
+     } else {
+@@ -524,26 +548,19 @@ fun MainScreen(
                          visible = audioOnly && connections > 0 && tab != Tab.OVERVIEW,
                          onClick = { tab = Tab.OVERVIEW }
                      )
 -                    NavigationBar {
-+                    Row(Modifier.fillMaxWidth().padding(bottom = 16.dp),
-+                        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
-                         Tab.entries.forEach { t ->
+-                        Tab.entries.forEach { t ->
 -                            NavigationBarItem(
 -                                selected = tab == t,
 -                                onClick = { tab = t },
@@ -581,24 +598,99 @@ index 6918d3e..26097aa 100644
 -                                label = { Text(stringResource(t.labelRes)) },
 -                                modifier = Modifier.dpadFocus()
 -                            )
-+                            Control(stringResource(t.labelRes), if (tab == t) Icons.Default.Check else t.icon) { tab = t }
-                         }
-                     }
+-                        }
+-                    }
++                    if (tab != Tab.OVERVIEW) ReceiverTools(viewModel, tab,
++                        back = { goBack() }, logs = { tab = Tab.LOGS }, done = { tab = Tab.OVERVIEW })
                  }
-@@ -611,11 +635,20 @@ private fun OverviewContent(
+             }
+         ) { padding ->
+             Box(modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
+-                TabContent(
+-                    tab, viewModel, video,
+-                    onFullscreen = { fullscreen = true }, onPip = onPip, onLocalNetwork = onLocalNetwork,
+-                    showAudioMode = audioOnly
+-                )
++                when (tab) {
++                    Tab.OVERVIEW -> OverviewContent(viewModel, video,
++                        onFullscreen = { fullscreen = true }, onPip = onPip,
++                        onSettings = { tab = Tab.SETTINGS }, showAudioMode = audioOnly)
++                    Tab.LOGS -> LogsScreen(viewModel)
++                    Tab.SETTINGS -> SettingsScreen(viewModel)
++                }
+             }
+         }
+     }
+@@ -570,22 +587,35 @@ fun MainScreen(
+ }
+
+ @Composable
+-private fun TabContent(
+-    tab: Tab,
+-    viewModel: MainViewModel,
+-    video: @Composable () -> Unit,
+-    onFullscreen: () -> Unit,
+-    onPip: () -> Unit,
+-    onLocalNetwork: () -> Unit,
+-    showAudioMode: Boolean
+-) {
+-    when (tab) {
+-        Tab.OVERVIEW -> OverviewContent(
+-            viewModel, video,
+-            onFullscreen = onFullscreen, onPip = onPip, onLocalNetwork = onLocalNetwork, showAudioMode = showAudioMode
+-        )
+-        Tab.LOGS -> LogsScreen(viewModel)
+-        Tab.SETTINGS -> SettingsScreen(viewModel)
++private fun ReceiverTools(viewModel: MainViewModel, tab: Tab, back: () -> Unit,
++                          logs: () -> Unit, done: () -> Unit) {
++    val state by viewModel.serverState.collectAsState()
++    val focus = remember { FocusRequester() }
++    val tv = isTv()
++    var pending by remember(tab) { mutableStateOf<String?>(null) }
++    LaunchedEffect(tab) { if (tv) focus.requestFocusUntilLanded() }
++    Row(Modifier.fillMaxWidth().padding(vertical = 14.dp),
++        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
++        Control("Back", Icons.Default.KeyboardArrowLeft, Modifier.focusRequester(focus), back)
++        if (tab == Tab.SETTINGS) {
++            Control("Logs", Icons.AutoMirrored.Filled.Article, action = logs)
++            if (state == ServerState.RUNNING) {
++                Control("Restart", Icons.Default.Refresh) { pending = "Restart" }
++                Control("Stop", Icons.Default.Stop) { pending = "Stop" }
++            }
++        }
++    }
++    pending?.let { action ->
++        AlertDialog(onDismissRequest = { pending = null },
++            title = { Text("$action AirPlay?") },
++            text = { Text(if (action == "Restart") "Any connected device will need to reconnect."
++                else "This ends any current cast and turns off AirPlay until you start it again.") },
++            confirmButton = { TextButton(onClick = {
++                pending = null
++                if (action == "Restart") viewModel.restartReceiver() else viewModel.stopServer()
++                done()
++            }) { Text(action) } },
++            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } })
+     }
+ }
+
+@@ -593,9 +623,9 @@ private fun TabContent(
+ private fun OverviewContent(
+     viewModel: MainViewModel,
+     video: @Composable () -> Unit,
++    onSettings: () -> Unit,
+     onFullscreen: () -> Unit,
+     onPip: () -> Unit,
+-    onLocalNetwork: () -> Unit,
+     showAudioMode: Boolean = false
+ ) {
+     val state by viewModel.serverState.collectAsState()
+@@ -611,11 +641,13 @@ private fun OverviewContent(
      val debugInfo by viewModel.debugInfo.collectAsState()
      val tv = isTv()
      val startFocus = remember { FocusRequester() }
 -    LaunchedEffect(Unit) {
 -        if (tv) startFocus.requestFocus()
 +    val live = state == ServerState.RUNNING && mirroringActive && !showAudioMode
-+    var confirmStop by remember { mutableStateOf(false) }
-+    if (confirmStop) AlertDialog(
-+        onDismissRequest = { confirmStop = false },
-+        title = { Text("Stop AirPlay?") },
-+        text = { Text("This disconnects the current device and turns off the receiver.") },
-+        confirmButton = { TextButton(onClick = { confirmStop = false; viewModel.stopServer() }) { Text("Stop") } },
-+        dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Cancel") } })
 +    LaunchedEffect(live) {
 +        if (tv) startFocus.requestFocusUntilLanded()
      }
@@ -609,7 +701,7 @@ index 6918d3e..26097aa 100644
          // content area
          Box(
              modifier = Modifier
-@@ -662,22 +695,6 @@ private fun OverviewContent(
+@@ -662,22 +694,6 @@ private fun OverviewContent(
                          color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                      )
                  }
@@ -632,7 +724,7 @@ index 6918d3e..26097aa 100644
              }
              if (debugEnabled && connections > 0) {
                  DebugOverlay(debugInfo, Modifier.align(Alignment.TopStart).padding(8.dp))
-@@ -704,22 +721,21 @@ private fun OverviewContent(
+@@ -704,22 +720,21 @@ private fun OverviewContent(
              }
          }
 
@@ -661,10 +753,20 @@ index 6918d3e..26097aa 100644
                              style = MaterialTheme.typography.titleMedium,
                              fontWeight = FontWeight.SemiBold
                          )
-@@ -752,17 +768,16 @@ private fun OverviewContent(
-                         state == ServerState.RUNNING -> Triple(Icons.Default.Stop, R.string.btn_stop, viewModel::stopServer)
-                         else -> Triple(Icons.Default.PlayArrow, R.string.btn_start, viewModel::startServer)
+@@ -742,28 +757,16 @@ private fun OverviewContent(
+                         )
                      }
+
+-                    val settings = localNetwork == LocalNetworkAccess.SETTINGS
+-                    val (icon, label, action) = when {
+-                        grant -> Triple(
+-                            if (settings) Icons.Default.Settings else Icons.Default.LockOpen,
+-                            if (settings) R.string.btn_open_settings else R.string.btn_allow,
+-                            onLocalNetwork
+-                        )
+-                        state == ServerState.RUNNING -> Triple(Icons.Default.Stop, R.string.btn_stop, viewModel::stopServer)
+-                        else -> Triple(Icons.Default.PlayArrow, R.string.btn_start, viewModel::startServer)
+-                    }
 -                    FilledTonalButton(
 -                        onClick = action,
 -                        modifier = Modifier.dpadFocus().focusRequester(startFocus)
@@ -683,62 +785,78 @@ index 6918d3e..26097aa 100644
 +                            Control("Mini player",Icons.Default.PictureInPicture,action = onPip)
 +                            Spacer(Modifier.width(12.dp))
 +                        }
-+                    }
-+                    Control(stringResource(label),icon, if (live) Modifier else Modifier.focusRequester(startFocus)) {
-+                        if (!grant && state == ServerState.RUNNING) confirmStop = true else action()
                      }
++                    Control("Settings", Icons.Default.Settings,
++                        if (live) Modifier else Modifier.focusRequester(startFocus), onSettings)
                  }
              }
-@@ -783,60 +798,51 @@ private fun FullscreenVideo(
+         }
+@@ -774,69 +777,69 @@ private fun OverviewContent(
+ private fun FullscreenVideo(
+     viewModel: MainViewModel,
+     video: @Composable () -> Unit,
+-    onExitFullscreen: () -> Unit,
++    onSettings: () -> Unit,
+     onPip: () -> Unit
+ ) {
+     val videoResolution by viewModel.videoResolution.collectAsState()
+     val debugEnabled by viewModel.pref(Prefs.DEBUG_ENABLED).collectAsState()
+     val debugInfo by viewModel.debugInfo.collectAsState()
 
-     var controlsVisible by remember { mutableStateOf(true) }
-     var tapTick by remember { mutableStateOf(0) }
+-    var controlsVisible by remember { mutableStateOf(true) }
+-    var tapTick by remember { mutableStateOf(0) }
+-    LaunchedEffect(tapTick) {
+-        controlsVisible = true
+-        delay(8000)
+-        controlsVisible = false
++    var controlsVisible by remember { mutableStateOf(false) }
++    var tapTick by remember { mutableIntStateOf(0) }
 +    val root = remember { FocusRequester() }
 +    val menu = remember { FocusRequester() }
 +    val tv = isTv()
-     LaunchedEffect(tapTick) {
-         controlsVisible = true
--        delay(8000)
-+        delay(5000)
-         controlsVisible = false
-     }
--
++    fun reveal() { controlsVisible = true; tapTick++ }
++    BackHandler {
++        if (controlsVisible) controlsVisible = false else reveal()
++    }
++    LaunchedEffect(controlsVisible, tapTick) {
++        if (controlsVisible) {
++            delay(5000)
++            controlsVisible = false
++        }
++    }
 +    LaunchedEffect(controlsVisible) {
 +        if (tv) (if (controlsVisible) menu else root).requestFocusUntilLanded()
-+    }
+     }
+-
      Box(
 -        modifier = Modifier
 -            .fillMaxSize()
 -            .background(Color.Black)
+-            .pointerInput(Unit) { detectTapGestures { tapTick++ } },
 +        modifier = Modifier.fillMaxSize().background(Color.Black)
 +            .onPreviewKeyEvent { event ->
 +                if (event.type == KeyEventType.KeyDown && event.key in listOf(
 +                        Key.DirectionCenter,Key.Enter,Key.DirectionLeft,Key.DirectionRight,
 +                        Key.DirectionUp,Key.DirectionDown,Key.Menu)) {
 +                    val hidden = !controlsVisible
-+                    tapTick++
++                    reveal()
 +                    hidden
 +                } else false
 +            }.focusRequester(root).focusable()
-             .pointerInput(Unit) { detectTapGestures { tapTick++ } },
++            .pointerInput(Unit) { detectTapGestures { reveal() } },
          contentAlignment = Alignment.Center
      ) {
          video()
          androidx.compose.animation.AnimatedVisibility(
 -            visible = controlsVisible,
 -            modifier = Modifier.align(Alignment.TopEnd)
-+            visible = controlsVisible, modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp)
++            visible = controlsVisible, modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
++            enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()
          ) {
 -            Row(modifier = Modifier.padding(8.dp)) {
 -                IconButton(onClick = onPip, modifier = Modifier.dpadFocus()) {
 -                    Icon(
 -                        painterResource(R.drawable.ic_pip), contentDescription = stringResource(R.string.cd_pip),
--                        tint = Color.White.copy(alpha = 0.7f)
--                    )
--                }
--                IconButton(onClick = onExitFullscreen, modifier = Modifier.dpadFocus()) {
--                    Icon(
--                        Icons.Default.FullscreenExit, contentDescription = stringResource(R.string.cd_exit_fullscreen),
 -                        tint = Color.White.copy(alpha = 0.7f)
 -                    )
 +            Row(Modifier.playerPanel().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -748,9 +866,17 @@ index 6918d3e..26097aa 100644
 +                    if (videoResolution.isNotEmpty()) Text(videoResolution,color = Color(0xffb7d5f4),
 +                        style = MaterialTheme.typography.labelMedium)
                  }
-+                Control("TV menu",Icons.Default.FullscreenExit,Modifier.focusRequester(menu),onExitFullscreen)
+-                IconButton(onClick = onExitFullscreen, modifier = Modifier.dpadFocus()) {
+-                    Icon(
+-                        Icons.Default.FullscreenExit, contentDescription = stringResource(R.string.cd_exit_fullscreen),
+-                        tint = Color.White.copy(alpha = 0.7f)
+-                    )
++                Control("Hide menu",Icons.Default.KeyboardArrowDown,Modifier.focusRequester(menu)) {
++                    controlsVisible = false
+                 }
 +                if (LocalContext.current.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
 +                    Control("Mini player",Icons.Default.PictureInPicture,action = onPip)
++                Control("Settings", Icons.Default.Settings, action = onSettings)
              }
          }
          if (debugEnabled) {
@@ -1164,10 +1290,10 @@ index 0000000..53bce49
 +}
 diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/ReceiverHome.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/ReceiverHome.kt
 new file mode 100644
-index 0000000..9533502
+index 0000000..27c6331
 --- /dev/null
 +++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/ReceiverHome.kt
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,105 @@
 +package io.github.jqssun.airplay.ui
 +
 +import androidx.compose.foundation.*
@@ -1191,22 +1317,14 @@ index 0000000..9533502
 +
 +@Composable
 +fun ReceiverHome(state: ServerState, name: String, grant: Boolean, profile: String,
-+                 onSettings: () -> Unit, onLogs: () -> Unit, onRestart: () -> Unit,
-+                 onStart: () -> Unit, onStop: () -> Unit, onGrant: () -> Unit) {
++                 onSettings: () -> Unit,
++                 onStart: () -> Unit, onGrant: () -> Unit) {
 +    val ready = state == ServerState.RUNNING
 +    val focus = remember { FocusRequester() }
 +    val context = LocalContext.current
 +    val prefs = remember { context.getSharedPreferences("receiver_scene",0) }
 +    var motion by remember { mutableStateOf(prefs.getBoolean("spin",true)) }
-+    var confirmStop by remember { mutableStateOf(false) }
 +    var help by remember { mutableStateOf(false) }
-+    var restarting by remember { mutableStateOf(false) }
-+    LaunchedEffect(restarting) {
-+        if (restarting) {
-+            kotlinx.coroutines.delay(1800)
-+            restarting = false
-+        }
-+    }
 +    LaunchedEffect(Unit) { focus.requestFocusUntilLanded() }
 +    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(
 +        Color(0xff050910),Color(0xff0a1422),Color(0xff192a41))))) {
@@ -1218,13 +1336,13 @@ index 0000000..9533502
 +        })
 +        AndroidView(factory = { PhoneScene(it) }, modifier = Modifier.align(Alignment.CenterEnd)
 +            .fillMaxHeight().fillMaxWidth(.49f),
-+            update = { it.receiver(name, ready, motion && !help && !confirmStop) })
++            update = { it.receiver(name, ready, motion && !help) })
 +        Column(Modifier.align(Alignment.CenterStart).padding(start = 54.dp).fillMaxWidth(.57f)) {
 +            Row(verticalAlignment = Alignment.CenterVertically) {
-+                Box(Modifier.size(9.dp).background(if (ready && !restarting) Color(0xff65e6b7)
++                Box(Modifier.size(9.dp).background(if (ready) Color(0xff65e6b7)
 +                    else Color(0xffffb762), CircleShape))
 +                Spacer(Modifier.width(10.dp))
-+                Text(if (restarting) "Restarting AirPlay…" else if (ready) "Ready for AirPlay"
++                Text(if (ready) "Ready for AirPlay"
 +                    else if (grant) "Network access required"
 +                    else if (state == ServerState.ERROR) "Couldn’t start AirPlay" else "Receiver stopped",
 +                    color = Color(0xffc7d9ed), fontSize = 17.sp, fontWeight = FontWeight.Medium)
@@ -1248,31 +1366,19 @@ index 0000000..9533502
 +                    Icons.Rounded.ScreenShare, Modifier.focusRequester(focus),
 +                    if (ready) ({help = true}) else if (grant) onGrant else onStart)
 +                Control("Settings",Icons.Rounded.Settings,action = onSettings)
-+                if (ready) Control("Restart",Icons.Rounded.Refresh) {
-+                    if (!restarting) { restarting = true; onRestart() }
-+                }
-+            }
-+            Spacer(Modifier.height(13.dp))
-+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
 +                Control(if (motion) "Pause spin" else "Play spin",
 +                    if (motion) Icons.Rounded.Pause else Icons.Rounded.PlayArrow) {
 +                    motion = !motion
 +                    prefs.edit().putBoolean("spin",motion).apply()
 +                }
-+                Control("Logs",Icons.Rounded.Article, action = onLogs)
-+                if (ready) Control("Stop",Icons.Rounded.Stop) { confirmStop = true }
 +            }
 +        }
 +    }
 +    if (help) AlertDialog(onDismissRequest = {help = false},
 +        title = { Text("Connect to $name") },
-+        text = { Text("1. Connect to the same network as the TV.\n\n2. On iPhone, swipe down from the top right. On Mac, open Control Centre in the menu bar. Choose Screen Mirroring.\n\n3. Choose $name. If the TV is missing, close this guide, choose Restart and try again.\n\n$profile") },
++        text = { Text("1. Connect to the same network as the TV.\n\n2. On iPhone, swipe down from the top right. On Mac, open Control Centre in the menu bar. Choose Screen Mirroring.\n\n3. Choose $name. If the TV is missing, close this guide, open Settings and choose Restart and try again.\n\n$profile") },
 +        confirmButton = { TextButton(onClick = {help = false}) { Text("Done") } })
-+    if (confirmStop) AlertDialog(onDismissRequest = {confirmStop = false},
-+        title = { Text("Stop AirPlay?") },
-+        text = { Text("This TV will disappear from Screen Mirroring until you start AirPlay again.") },
-+        confirmButton = { TextButton(onClick = { confirmStop = false; onStop() }) { Text("Stop") } },
-+        dismissButton = { TextButton(onClick = {confirmStop = false}) { Text("Cancel") } })
++
 +}
 +
 +@Composable
