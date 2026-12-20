@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 2f56e62..96ff6b8 100644
+index 2f56e62..db7fe20 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -11,7 +11,7 @@ val localProps = Properties().apply {
@@ -21,8 +21,8 @@ index 2f56e62..96ff6b8 100644
          targetSdk = 37
 -        versionCode = 36
 -        versionName = "0.0.36"
-+        versionCode = 39
-+        versionName = "1.2"
++        versionCode = 40
++        versionName = "1.3"
 
 -        externalNativeBuild {
 -            cmake {
@@ -470,9 +470,18 @@ index 974c5c2..8f9e763 100644
 
      private fun _setAudioOnly(audioOnly: Boolean) {
 diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
-index 6918d3e..e9a1963 100644
+index 6918d3e..26097aa 100644
 --- a/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
 +++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/MainScreen.kt
+@@ -29,7 +29,7 @@ import androidx.compose.ui.focus.FocusRequester
+ import androidx.compose.ui.focus.focusProperties
+ import androidx.compose.ui.focus.focusRequester
+ import androidx.compose.ui.focus.onFocusChanged
+-import androidx.compose.ui.input.key.onPreviewKeyEvent
++import androidx.compose.ui.input.key.*
+ import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.asImageBitmap
 @@ -117,27 +117,24 @@ fun MainScreen(
      }
 
@@ -557,21 +566,224 @@ index 6918d3e..e9a1963 100644
          BackHandler { fullscreen = false }
          FullscreenVideo(
              viewModel = viewModel,
-@@ -612,7 +641,7 @@ private fun OverviewContent(
+@@ -524,15 +553,10 @@ fun MainScreen(
+                         visible = audioOnly && connections > 0 && tab != Tab.OVERVIEW,
+                         onClick = { tab = Tab.OVERVIEW }
+                     )
+-                    NavigationBar {
++                    Row(Modifier.fillMaxWidth().padding(bottom = 16.dp),
++                        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
+                         Tab.entries.forEach { t ->
+-                            NavigationBarItem(
+-                                selected = tab == t,
+-                                onClick = { tab = t },
+-                                icon = { Icon(t.icon, null) },
+-                                label = { Text(stringResource(t.labelRes)) },
+-                                modifier = Modifier.dpadFocus()
+-                            )
++                            Control(stringResource(t.labelRes), if (tab == t) Icons.Default.Check else t.icon) { tab = t }
+                         }
+                     }
+                 }
+@@ -611,11 +635,20 @@ private fun OverviewContent(
+     val debugInfo by viewModel.debugInfo.collectAsState()
      val tv = isTv()
      val startFocus = remember { FocusRequester() }
-     LaunchedEffect(Unit) {
+-    LaunchedEffect(Unit) {
 -        if (tv) startFocus.requestFocus()
++    val live = state == ServerState.RUNNING && mirroringActive && !showAudioMode
++    var confirmStop by remember { mutableStateOf(false) }
++    if (confirmStop) AlertDialog(
++        onDismissRequest = { confirmStop = false },
++        title = { Text("Stop AirPlay?") },
++        text = { Text("This disconnects the current device and turns off the receiver.") },
++        confirmButton = { TextButton(onClick = { confirmStop = false; viewModel.stopServer() }) { Text("Stop") } },
++        dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Cancel") } })
++    LaunchedEffect(live) {
 +        if (tv) startFocus.requestFocusUntilLanded()
      }
 
-     Column(modifier = Modifier.fillMaxSize()) {
+-    Column(modifier = Modifier.fillMaxSize()) {
++    Column(modifier = Modifier.fillMaxSize().background(Brush.horizontalGradient(
++        listOf(Color(0xff050910),Color(0xff192a41))))) {
+         // content area
+         Box(
+             modifier = Modifier
+@@ -662,22 +695,6 @@ private fun OverviewContent(
+                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                     )
+                 }
+-                if (state == ServerState.RUNNING && mirroringActive) {
+-                    Row(modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+-                        IconButton(onClick = onPip, modifier = Modifier.dpadFocus()) {
+-                            Icon(
+-                                painterResource(R.drawable.ic_pip), contentDescription = stringResource(R.string.cd_pip),
+-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+-                            )
+-                        }
+-                        IconButton(onClick = onFullscreen, modifier = Modifier.dpadFocus()) {
+-                            Icon(
+-                                Icons.Default.Fullscreen, contentDescription = stringResource(R.string.cd_fullscreen),
+-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+-                            )
+-                        }
+-                    }
+-                }
+             }
+             if (debugEnabled && connections > 0) {
+                 DebugOverlay(debugInfo, Modifier.align(Alignment.TopStart).padding(8.dp))
+@@ -704,22 +721,21 @@ private fun OverviewContent(
+             }
+         }
+
+-        // controls
+-        Card(
++        // Keep playback controls outside the mirrored picture.
++        Box(
+             modifier = Modifier
+                 .fillMaxWidth()
+-                .padding(16.dp),
+-            shape = RoundedCornerShape(16.dp)
++                .padding(horizontal = 16.dp).padding(bottom = 16.dp).playerPanel()
+         ) {
+-            Column(modifier = Modifier.padding(20.dp)) {
++            Column(modifier = Modifier.padding(14.dp)) {
+                 Row(
+                     modifier = Modifier.fillMaxWidth(),
+                     horizontalArrangement = Arrangement.SpaceBetween,
+                     verticalAlignment = Alignment.CenterVertically
+                 ) {
+-                    Column {
++                    Column(Modifier.weight(1f)) {
+                         Text(
+-                            text = serverName,
++                            text = serverName, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                             style = MaterialTheme.typography.titleMedium,
+                             fontWeight = FontWeight.SemiBold
+                         )
+@@ -752,17 +768,16 @@ private fun OverviewContent(
+                         state == ServerState.RUNNING -> Triple(Icons.Default.Stop, R.string.btn_stop, viewModel::stopServer)
+                         else -> Triple(Icons.Default.PlayArrow, R.string.btn_start, viewModel::startServer)
+                     }
+-                    FilledTonalButton(
+-                        onClick = action,
+-                        modifier = Modifier.dpadFocus().focusRequester(startFocus)
+-                    ) {
+-                        Icon(
+-                            imageVector = icon,
+-                            contentDescription = null,
+-                            modifier = Modifier.size(20.dp)
+-                        )
+-                        Spacer(Modifier.width(6.dp))
+-                        Text(stringResource(label))
++                    if (live) {
++                        Control("Full screen",Icons.Default.Fullscreen, Modifier.focusRequester(startFocus),onFullscreen)
++                        Spacer(Modifier.width(12.dp))
++                        if (LocalContext.current.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
++                            Control("Mini player",Icons.Default.PictureInPicture,action = onPip)
++                            Spacer(Modifier.width(12.dp))
++                        }
++                    }
++                    Control(stringResource(label),icon, if (live) Modifier else Modifier.focusRequester(startFocus)) {
++                        if (!grant && state == ServerState.RUNNING) confirmStop = true else action()
+                     }
+                 }
+             }
+@@ -783,60 +798,51 @@ private fun FullscreenVideo(
+
+     var controlsVisible by remember { mutableStateOf(true) }
+     var tapTick by remember { mutableStateOf(0) }
++    val root = remember { FocusRequester() }
++    val menu = remember { FocusRequester() }
++    val tv = isTv()
+     LaunchedEffect(tapTick) {
+         controlsVisible = true
+-        delay(8000)
++        delay(5000)
+         controlsVisible = false
+     }
+-
++    LaunchedEffect(controlsVisible) {
++        if (tv) (if (controlsVisible) menu else root).requestFocusUntilLanded()
++    }
+     Box(
+-        modifier = Modifier
+-            .fillMaxSize()
+-            .background(Color.Black)
++        modifier = Modifier.fillMaxSize().background(Color.Black)
++            .onPreviewKeyEvent { event ->
++                if (event.type == KeyEventType.KeyDown && event.key in listOf(
++                        Key.DirectionCenter,Key.Enter,Key.DirectionLeft,Key.DirectionRight,
++                        Key.DirectionUp,Key.DirectionDown,Key.Menu)) {
++                    val hidden = !controlsVisible
++                    tapTick++
++                    hidden
++                } else false
++            }.focusRequester(root).focusable()
+             .pointerInput(Unit) { detectTapGestures { tapTick++ } },
+         contentAlignment = Alignment.Center
+     ) {
+         video()
+         androidx.compose.animation.AnimatedVisibility(
+-            visible = controlsVisible,
+-            modifier = Modifier.align(Alignment.TopEnd)
++            visible = controlsVisible, modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp)
+         ) {
+-            Row(modifier = Modifier.padding(8.dp)) {
+-                IconButton(onClick = onPip, modifier = Modifier.dpadFocus()) {
+-                    Icon(
+-                        painterResource(R.drawable.ic_pip), contentDescription = stringResource(R.string.cd_pip),
+-                        tint = Color.White.copy(alpha = 0.7f)
+-                    )
+-                }
+-                IconButton(onClick = onExitFullscreen, modifier = Modifier.dpadFocus()) {
+-                    Icon(
+-                        Icons.Default.FullscreenExit, contentDescription = stringResource(R.string.cd_exit_fullscreen),
+-                        tint = Color.White.copy(alpha = 0.7f)
+-                    )
++            Row(Modifier.playerPanel().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
++                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                Column(Modifier.padding(horizontal = 12.dp)) {
++                    Text("Screen Mirroring",color = Color.White,fontWeight = FontWeight.SemiBold)
++                    if (videoResolution.isNotEmpty()) Text(videoResolution,color = Color(0xffb7d5f4),
++                        style = MaterialTheme.typography.labelMedium)
+                 }
++                Control("TV menu",Icons.Default.FullscreenExit,Modifier.focusRequester(menu),onExitFullscreen)
++                if (LocalContext.current.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
++                    Control("Mini player",Icons.Default.PictureInPicture,action = onPip)
+             }
+         }
+         if (debugEnabled) {
+             DebugOverlay(debugInfo, Modifier.align(Alignment.TopStart).padding(8.dp))
+         }
+-        var showRes by remember { mutableStateOf(false) }
+-        LaunchedEffect(videoResolution) {
+-            if (videoResolution.isNotEmpty()) {
+-                showRes = true
+-                delay(5000)
+-                showRes = false
+-            }
+-        }
+-        androidx.compose.animation.AnimatedVisibility(
+-            visible = showRes,
+-            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+-        ) {
+-            Text(
+-                text = videoResolution,
+-                style = MaterialTheme.typography.labelSmall,
+-                color = Color.White.copy(alpha = 0.6f)
+-            )
+-        }
++
+     }
+ }
+
 diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/PhoneScene.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/PhoneScene.kt
 new file mode 100644
-index 0000000..89b5a17
+index 0000000..53bce49
 --- /dev/null
 +++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/PhoneScene.kt
-@@ -0,0 +1,286 @@
+@@ -0,0 +1,378 @@
 +package io.github.jqssun.airplay.ui
 +
 +import android.animation.ValueAnimator
@@ -597,7 +809,8 @@ index 0000000..89b5a17
 +    private var spin = true
 +    private var visible = false
 +    private var last = 0L
-+    private var phase = 2.67
++    private var phase = 0.0
++    private var wine = false
 +    private var cs = 1f
 +    private var sn = 0f
 +
@@ -640,12 +853,12 @@ index 0000000..89b5a17
 +        ink.style = Paint.Style.FILL
 +    }
 +
-+    private val rear = texture(200,412) {
-+        metal(200f,412f,34f,0xff484c53.toInt(),0xff08090c.toInt())
-+        metal(194f,406f,32f,0xff34373d.toInt(),0xff101115.toInt())
++    private fun back(red: Boolean) = texture(200,412) {
++        metal(200f,412f,34f,if (red) 0xffbd6574.toInt() else 0xff484c53.toInt(),if (red) 0xff430e1c.toInt() else 0xff08090c.toInt())
++        metal(194f,406f,32f,if (red) 0xff983648.toInt() else 0xff34373d.toInt(),if (red) 0xff490e20.toInt() else 0xff101115.toInt())
 +        save()
 +        translate(0f,62f)
-+        metal(176f,262f,23f,0xff24262a.toInt(),0xff101115.toInt())
++        metal(176f,262f,23f,if (red) 0xff87263d.toInt() else 0xff24262a.toInt(),if (red) 0xff490e20.toInt() else 0xff101115.toInt())
 +        scale(.84f,.84f)
 +        val mark = Path().apply {
 +            moveTo(0f,-17f)
@@ -658,12 +871,12 @@ index 0000000..89b5a17
 +            quadTo(-1f,-32f,12f,-36f)
 +            quadTo(12f,-25f,0f,-21f)
 +        }
-+        ink.color = 0xff55585c.toInt()
++        ink.color = if (red) 0xffd88191.toInt() else 0xff55585c.toInt()
 +        drawPath(mark,ink)
 +        restore()
 +    }
-+    private val cameras = texture(184,120) {
-+        metal(184f,119f,27f,0xff42454b.toInt(),0xff17191d.toInt())
++    private fun camera(red: Boolean) = texture(184,120) {
++        metal(184f,119f,27f,if (red) 0xffac435b.toInt() else 0xff42454b.toInt(),if (red) 0xff540d20.toInt() else 0xff17191d.toInt())
 +        ink.color = 0xffe6dfc9.toInt()
 +        drawCircle(65f,-32f,9f,ink)
 +        ink.color = 0xfffbf4df.toInt()
@@ -672,6 +885,10 @@ index 0000000..89b5a17
 +        drawCircle(65f,31f,10f,ink)
 +        drawCircle(65f,0f,2f,ink)
 +    }
++    private val backs = arrayOf(back(false),back(true))
++    private val islands = arrayOf(camera(false),camera(true))
++    private val rear get() = backs[if (wine) 1 else 0]
++    private val cameras get() = islands[if (wine) 1 else 0]
 +    private val glass = texture(50,50) {
 +        ink.shader = SweepGradient(0f,0f,intArrayOf(0xff17191e.toInt(),0xff9fa6b0.toInt(),
 +            0xff26282e.toInt(),0xff101116.toInt(),0xff858994.toInt(),0xff17191e.toInt()),null)
@@ -754,6 +971,10 @@ index 0000000..89b5a17
 +        project(shape.x+dx,shape.y-dy,z,2)
 +        project(shape.x+dx,shape.y+dy,z,4)
 +        project(shape.x-dx,shape.y+dy,z,6)
++        paintPlane(c,image)
++    }
++
++    private fun paintPlane(c: Canvas, image: Bitmap) {
 +        source[2] = image.width.toFloat()
 +        source[4] = source[2]
 +        source[5] = image.height.toFloat()
@@ -797,7 +1018,7 @@ index 0000000..89b5a17
 +            project(r[i],r[i+1],shape.z+shape.depth,6)
 +            val reflection = (.65f*cs*dy + .75f*dx)/len
 +            val light = shape.base + (38*abs(sn*dy/len)+118*reflection.pow(12)).toInt()
-+            ink.color = Color.rgb(light,light+3,light+8)
++            ink.color = if (wine && shape.radius != 25f) Color.rgb(min(255,light+70),light,light+20) else Color.rgb(light,light+3,light+8)
 +            edge.rewind()
 +            edge.moveTo(dest[0],dest[1])
 +            for (v in 1..3) edge.lineTo(dest[2*v],dest[2*v+1])
@@ -833,22 +1054,38 @@ index 0000000..89b5a17
 +            last = now
 +            postInvalidateDelayed(32)
 +        }
-+        val theta = phase - .28*sin(2*phase)
-+        sn = sin(theta).toFloat()
-+        cs = cos(theta).toFloat()
 +        canvas.save()
-+        val scale = min(width/370f,height/510f)
-+        canvas.translate(width*.5f,height*.49f)
++        val scale = min(width/480f,height/415f)
++        canvas.translate(width*.51f,height*.49f)
 +        canvas.scale(scale,scale)
-+        canvas.save()
-+        canvas.translate(0f,226f)
-+        canvas.scale(49f+abs(cs)*108f,15f)
++        val swing = sin(phase).toFloat()
++        ground(canvas,0f,102f,215f)
++        notebook(canvas,.36f*swing)
++        handset(canvas,-148f+13f*swing,false,PI+phase-.29*cos(phase))
++        handset(canvas,148f+13f*swing,true,PI+phase+.29*cos(phase))
++        canvas.restore()
++    }
++
++    private fun ground(c: Canvas,x: Float,y: Float,w: Float) {
++        c.save()
++        c.translate(x,y)
++        c.scale(w,16f)
 +        ink.color = Color.WHITE
 +        ink.shader = shadow
-+        canvas.drawCircle(0f,0f,1f,ink)
++        c.drawCircle(0f,0f,1f,ink)
 +        ink.shader = null
-+        canvas.restore()
-+        canvas.rotate(5f)
++        c.restore()
++    }
++
++    private fun handset(canvas: Canvas,x: Float,red: Boolean,theta: Double) {
++        wine = red
++        sn = sin(theta).toFloat()
++        cs = cos(theta).toFloat()
++        ground(canvas,x,150f,30f+abs(cs)*48f)
++        canvas.save()
++        canvas.translate(x,42f)
++        canvas.scale(.51f,.51f)
++        canvas.rotate(if (red) 5f else -5f)
 +        if (cs >= -.018f) cameraUnit(canvas)
 +        sides(canvas,shell)
 +        if (cs > .01f) screen?.let { face(canvas,shell,11f,it,false) }
@@ -857,10 +1094,77 @@ index 0000000..89b5a17
 +        for (key in keys) if (key.x*sn < -10) sides(canvas,key)
 +        canvas.restore()
 +    }
++
++    private val display = texture(352,226) {
++        metal(352f,226f,12f,0xff73849b.toInt(),0xff162235.toInt())
++        metal(349f,223f,11f,Color.BLACK,Color.BLACK)
++        save()
++        clipPath(Path().apply { addRoundRect(RectF(-168f,-105f,168f,99f),6f,6f,Path.Direction.CW) })
++        drawColor(0xff081429.toInt())
++        for (i in 0..6) {
++            val r = 365f - i*40f
++            ink.shader = RadialGradient(120f,178f,r,
++                intArrayOf(0xff071020.toInt(),0xff172d56.toInt(),0xff5084bc.toInt(),0xffb6dbff.toInt()),
++                floatArrayOf(0f,.74f,.98f,1f), Shader.TileMode.CLAMP)
++            drawCircle(120f,178f,r,ink)
++        }
++        ink.shader = null
++        ink.color = Color.BLACK
++        drawRoundRect(-19f,-111f,19f,-96f,4f,4f,ink)
++        ink.color = 0x65314155
++        drawRoundRect(-92f,73f,92f,96f,7f,7f,ink)
++        for (i in 0..9) {
++            ink.color = Color.HSVToColor(floatArrayOf((203f+71*i)%360,.59f,.93f))
++            drawRoundRect(-87f+18*i,77f,-74f+18*i,91f,3f,3f,ink)
++        }
++        restore()
++    }
++    private val deck = texture(352,235) {
++        metal(352f,235f,10f,0xff142035.toInt(),0xff495971.toInt())
++        for (row in 0..5) for (col in 0..13) {
++            if (row == 5 && col in 5..8) continue
++            val l = -153f+22*col
++            val t = -106f+20*row
++            ink.color = 0xff080e17.toInt()
++            drawRoundRect(l,t,l+(if (row==5 && col==4) 108f else 20f),t+18f,3f,3f,ink)
++            ink.color = 0x99cad7e7.toInt()
++            drawRect(l+8,t+8,l+11,t+10,ink)
++        }
++        ink.color = 0xff111d2f.toInt()
++        drawRoundRect(-74f,22f,74f,109f,6f,6f,ink)
++        ink.color = 0xff384960.toInt()
++        drawRoundRect(-73f,23f,73f,108f,5f,5f,ink)
++    }
++
++    private fun notebook(c: Canvas, yaw: Float) {
++        val sine = sin(yaw)
++        val cosine = cos(yaw)
++        // The hinge stays fixed to the base as the whole chassis turns.
++        fun point(x: Float,y: Float,z: Float,index: Int) {
++            val depth = z*cosine-x*sine
++            val k = 1300f/(1300f-depth)
++            dest[index] = k*(x*cosine+z*sine)
++            dest[index+1] = k*(y*.969f+depth*.247f)
++        }
++        point(-176f,-176f,-142f,0)
++        point(176f,-176f,-142f,2)
++        point(176f,48f,-105f,4)
++        point(-176f,48f,-105f,6)
++        paintPlane(c,display)
++        point(-176f,48f,-105f,0)
++        point(176f,48f,-105f,2)
++        point(176f,48f,130f,4)
++        point(-176f,48f,130f,6)
++        c.save()
++        c.translate(0f,8f)
++        paintPlane(c,deck)
++        c.restore()
++        paintPlane(c,deck)
++    }
 +}
 diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/ReceiverHome.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/ReceiverHome.kt
 new file mode 100644
-index 0000000..967360f
+index 0000000..9533502
 --- /dev/null
 +++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/ReceiverHome.kt
 @@ -0,0 +1,125 @@
@@ -930,11 +1234,11 @@ index 0000000..967360f
 +                lineHeight = 50.sp, letterSpacing = (-1.6).sp, maxLines = 2,
 +                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 +            Spacer(Modifier.height(22.dp))
-+            Text(if (ready) "On your iPhone 18 Pro Max" else "Screen Mirroring",
++            Text(if (ready) "From iPhone or Mac" else "Screen Mirroring",
 +                color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
 +            Spacer(Modifier.height(8.dp))
-+            Text(if (ready) "Swipe down from the top right to open Control Centre. Tap Screen Mirroring and choose this TV."
-+                else if (grant) "Allow local network access so your phone can find this TV."
++            Text(if (ready) "Open Control Centre, choose Screen Mirroring and select this TV."
++                else if (grant) "Allow local network access so your devices can find this TV."
 +                else "Start the receiver to make this TV visible to devices on your local network.",
 +                modifier = Modifier.widthIn(max = 438.dp),
 +                color = Color(0xffc0ccdf), fontSize = 18.sp, lineHeight = 26.sp)
@@ -962,7 +1266,7 @@ index 0000000..967360f
 +    }
 +    if (help) AlertDialog(onDismissRequest = {help = false},
 +        title = { Text("Connect to $name") },
-+        text = { Text("1. Connect your iPhone and TV to the same network.\n\n2. In Control Centre, tap the two overlapping rectangles.\n\n3. Choose $name. If the TV is missing, close this guide, choose Restart and try again.\n\n$profile") },
++        text = { Text("1. Connect to the same network as the TV.\n\n2. On iPhone, swipe down from the top right. On Mac, open Control Centre in the menu bar. Choose Screen Mirroring.\n\n3. Choose $name. If the TV is missing, close this guide, choose Restart and try again.\n\n$profile") },
 +        confirmButton = { TextButton(onClick = {help = false}) { Text("Done") } })
 +    if (confirmStop) AlertDialog(onDismissRequest = {confirmStop = false},
 +        title = { Text("Stop AirPlay?") },
@@ -972,7 +1276,7 @@ index 0000000..967360f
 +}
 +
 +@Composable
-+private fun Control(title: String, icon: ImageVector, modifier: Modifier = Modifier, action: () -> Unit) {
++internal fun Control(title: String, icon: ImageVector, modifier: Modifier = Modifier, action: () -> Unit) {
 +    var selected by remember { mutableStateOf(false) }
 +    val shape = RoundedCornerShape(15.dp)
 +    val fg = if (selected) Color(0xff0b1c32) else Color(0xffebf2fa)
@@ -989,6 +1293,154 @@ index 0000000..967360f
 +        Text(title, color = fg,fontSize = 15.sp,fontWeight = FontWeight.SemiBold)
 +    }
 +}
+diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/VideoControls.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/VideoControls.kt
+index 7d5adf2..7dc3809 100644
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/ui/VideoControls.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/VideoControls.kt
+@@ -77,6 +77,8 @@ import androidx.compose.ui.draw.rotate
+ import androidx.compose.ui.draw.shadow
+ import androidx.compose.ui.focus.onFocusChanged
+ import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.runtime.rememberUpdatedState
+ import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.graphics.vector.ImageVector
+ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+@@ -103,7 +105,12 @@ import kotlin.math.abs
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.collectLatest
+
+-// white content, strong white ripple; long-press detected via interactions
++internal fun Modifier.playerPanel(): Modifier {
++    val shape = RoundedCornerShape(22.dp)
++    return background(Brush.verticalGradient(listOf(Color(0xf21d3048),Color(0xf2091321))),shape)
++        .border(1.dp,Color(0x66768da8),shape)
++}
++
+ @OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+ fun PlayerButton(
+@@ -113,24 +120,27 @@ fun PlayerButton(
+     containerColor: Color = Color.Transparent,
+     content: @Composable () -> Unit,
+ ) {
++    var focused by remember { mutableStateOf(false) }
++    val click by rememberUpdatedState(onClick)
++    val hold by rememberUpdatedState(onLongClick)
+     val interactionSource = remember { MutableInteractionSource() }
+     val viewConfiguration = LocalViewConfiguration.current
+     val hapticFeedback = LocalHapticFeedback.current
+
+-    LaunchedEffect(interactionSource) {
++    if (onLongClick != null) LaunchedEffect(interactionSource) {
+         var longPressed = false
+         interactionSource.interactions.collectLatest { interaction ->
+             when (interaction) {
+                 is PressInteraction.Press -> {
+                     longPressed = false
+                     delay(viewConfiguration.longPressTimeoutMillis)
+-                    onLongClick?.let {
++                    hold?.let {
+                         longPressed = true
+                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                         it.invoke()
+                     }
+                 }
+-                is PressInteraction.Release -> if (!longPressed) onClick()
++                is PressInteraction.Release -> if (!longPressed) click()
+                 else -> Unit
+             }
+         }
+@@ -149,8 +159,11 @@ fun PlayerButton(
+         )
+     ) {
+         IconButton(
+-            onClick = {},
+-            modifier = modifier.focusRing(),
++            onClick = { if (hold == null) click() },
++            modifier = modifier.onFocusChanged { focused = it.hasFocus }
++                .background(Brush.verticalGradient(if (focused) listOf(Color(0xff5797d3),Color(0xff194876))
++                    else listOf(Color(0xff304562),Color(0xff111e30))),CircleShape)
++                .border(if (focused) 3.dp else 1.dp,if (focused) Color.White else Color(0x889eb9d8),CircleShape),
+             interactionSource = interactionSource,
+             colors = IconButtonDefaults.iconButtonColors().copy(containerColor = containerColor),
+             content = content,
+@@ -190,7 +203,8 @@ fun VideoControlsTop(
+                 top = insets.calculateTopPadding(),
+                 end = insets.calculateEndPadding(layoutDirection),
+             )
+-            .padding(horizontal = 8.dp)
++            .padding(horizontal = 22.dp, vertical = 14.dp).playerPanel()
++            .padding(horizontal = 16.dp)
+             .padding(bottom = 16.dp)
+             .padding(top = extraTopPadding),
+         verticalAlignment = Alignment.CenterVertically,
+@@ -200,7 +214,7 @@ fun VideoControlsTop(
+             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.cd_back))
+         }
+         Text(
+-            text = title,
++            text = title.ifBlank { "AirPlay video" },
+             style = MaterialTheme.typography.titleMedium,
+             color = Color.White,
+             maxLines = 2,
+@@ -270,7 +284,8 @@ fun VideoControlsBottom(
+                 end = insets.calculateEndPadding(layoutDirection),
+                 bottom = insets.calculateBottomPadding(),
+             )
+-            .padding(horizontal = 8.dp)
++            .padding(horizontal = 22.dp, vertical = 14.dp).playerPanel()
++            .padding(horizontal = 16.dp)
+             .padding(top = 16.dp)
+             .padding(bottom = 16.dp.takeIf { insets.calculateBottomPadding() == 0.dp } ?: 0.dp),
+         verticalArrangement = Arrangement.spacedBy(4.dp)
+diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/ui/theme/Theme.kt b/app/src/main/kotlin/io/github/jqssun/airplay/ui/theme/Theme.kt
+index 4f5f226..b0f227d 100644
+--- a/app/src/main/kotlin/io/github/jqssun/airplay/ui/theme/Theme.kt
++++ b/app/src/main/kotlin/io/github/jqssun/airplay/ui/theme/Theme.kt
+@@ -1,28 +1,22 @@
+ package io.github.jqssun.airplay.ui.theme
+
+-import android.os.Build
+-import androidx.compose.foundation.isSystemInDarkTheme
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.darkColorScheme
+-import androidx.compose.material3.dynamicDarkColorScheme
+-import androidx.compose.material3.dynamicLightColorScheme
+-import androidx.compose.material3.lightColorScheme
+ import androidx.compose.runtime.Composable
+-import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.graphics.Color
+
+-@Composable
+-fun AirPlayTheme(
+-    darkTheme: Boolean = isSystemInDarkTheme(),
+-    content: @Composable () -> Unit
+-) {
+-    val colorScheme = when {
+-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+-            val ctx = LocalContext.current
+-            if (darkTheme) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+-        }
+-        darkTheme -> darkColorScheme()
+-        else -> lightColorScheme()
+-    }
++private val receiverColors = darkColorScheme(
++    background = Color(0xff070e19), surface = Color(0xff0c1726),
++    surfaceVariant = Color(0xff16263b), surfaceContainer = Color(0xff142236),
++    surfaceContainerHigh = Color(0xff1a2c43), surfaceContainerHighest = Color(0xff233750),
++    primary = Color(0xffacd4ff), onPrimary = Color(0xff0b2037),
++    primaryContainer = Color(0xff264567), onPrimaryContainer = Color(0xffe6f2ff),
++    secondary = Color(0xffacc7e5), secondaryContainer = Color(0xff304b69),
++    onSecondaryContainer = Color(0xffedf6ff), onSurface = Color(0xfff2f7ff),
++    onSurfaceVariant = Color(0xffbdcee2), outline = Color(0xff7893b2)
++)
+
+-    MaterialTheme(colorScheme = colorScheme, content = content)
++@Composable
++fun AirPlayTheme(content: @Composable () -> Unit) {
++    MaterialTheme(colorScheme = receiverColors, content = content)
+ }
 diff --git a/app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt b/app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt
 index 581bf69..9ede7c2 100644
 --- a/app/src/main/kotlin/io/github/jqssun/airplay/viewmodel/MainViewModel.kt
